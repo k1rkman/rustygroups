@@ -38,7 +38,7 @@ In rustyfiles' look, here HyperGlass in its dark theme and Acrylic in its light 
 - **Look:** the zones follow rustyfiles while they run (its `look.json`): theme and colours, accent, window material (Mica, Mica Alt,
   Acrylic, Solid, HyperGlass), font and text size. Without that file they take the theme and the material from rustyfiles' settings, else
   the theme from Windows. The opacity of each zone is your own; at 100 % the material shows best.
-- **Language:** right click. English or Romanian; Automatic follows rustyfiles, then Windows.
+- **Language:** right click. English, Romanian or German; Automatic follows rustyfiles, then Windows.
 
 ## What it leaves on your PC
 

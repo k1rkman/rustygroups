@@ -19,7 +19,7 @@ mod zorder;
 use config::{Member, Zone};
 use geom::{Edges, Hit, Layout, Rect};
 use items::{wide, Item, Shared};
-use lang::t;
+use lang::{t, Lang};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -87,6 +87,7 @@ const MENU_START: usize = 11;
 const MENU_AUTO: usize = 12;
 const MENU_ENGLISH: usize = 13;
 const MENU_ROMANIAN: usize = 14;
+const MENU_GERMAN: usize = 15;
 /// Plus the place in the list of what can be added.
 const MENU_ADD: usize = 300;
 /// Plus the percentage.
@@ -236,7 +237,7 @@ impl App {
         self.motion.aim(on(!self.collapsed()), on(!self.ghost()), hwnd, WM_FRAME);
         let layout = self.layout(scale(hwnd));
         self.scroll = layout.scroll;
-        let empty = self.items.is_empty().then_some(t("Drop files, folders or shortcuts here", "Trage aici fișiere, foldere sau scurtături"));
+        let empty = self.items.is_empty().then_some(t("Drop files, folders or shortcuts here", "Trage aici fișiere, foldere sau scurtături", "Dateien, Ordner oder Verknüpfungen hier ablegen"));
         let look = look::now();
         let (opacity, place) = (self.cfg.opacity.min(100) as f32 / 100.0, Rect { w: layout.w, h: layout.h, ..self.cfg.rect() });
         let material = self.under.ready(hwnd, &look, layout.px(8) as f32);
@@ -373,17 +374,26 @@ fn conceal_and_tell(hwnd: HWND) {
         let names = failed.iter().map(|p| items::name(p)).collect::<Vec<_>>().join(", ");
         let zone = hwnd.0 as isize;
         std::thread::spawn(move || {
-            let ask = if lang::romanian() { format!(
-                "{names}\n\nEste pe desktopul comun al tuturor utilizatorilor, iar Windows nu te lasă să o ascunzi de acolo fără acordul \
-                 administratorului.\n\nCeri acordul acum? Se dă o singură dată și îți permite doar să schimbi atributele acestei \
-                 scurtături (de exemplu „ascuns”). Cât timp e în zonă, scurtătura nu se vede pe desktop la niciun utilizator.\n\n\
-                 Dacă alegi Nu, apare și în zonă, și pe desktop."
-            ) } else { format!(
-                "{names}\n\nIt is on the desktop all users share, and Windows does not let you hide it there without the consent of the \
-                 administrator.\n\nAsk for it now? It is given once and only lets you change the attributes of this shortcut (such as \
-                 \"hidden\"). While it is in a zone, no user sees the shortcut on the desktop.\n\n\
-                 If you choose No, it shows in the zone and on the desktop."
-            ) };
+            let ask = match lang::now() {
+                Lang::Romanian => format!(
+                    "{names}\n\nEste pe desktopul comun al tuturor utilizatorilor, iar Windows nu te lasă să o ascunzi de acolo fără acordul \
+                     administratorului.\n\nCeri acordul acum? Se dă o singură dată și îți permite doar să schimbi atributele acestei \
+                     scurtături (de exemplu „ascuns”). Cât timp e în zonă, scurtătura nu se vede pe desktop la niciun utilizator.\n\n\
+                     Dacă alegi Nu, apare și în zonă, și pe desktop."
+                ),
+                Lang::German => format!(
+                    "{names}\n\nLiegt auf dem Desktop, den sich alle Benutzer teilen. Dort darfst du es ohne Zustimmung des Administrators \
+                     nicht ausblenden.\n\nJetzt um Zustimmung bitten? Sie wird einmal erteilt und erlaubt dir nur, die Attribute dieser \
+                     Verknüpfung zu ändern (zum Beispiel „versteckt“). Solange sie in einer Zone ist, sieht kein Benutzer sie auf dem \
+                     Desktop.\n\nBei „Nein“ erscheint sie in der Zone und auf dem Desktop."
+                ),
+                Lang::English => format!(
+                    "{names}\n\nIt is on the desktop all users share, and Windows does not let you hide it there without the consent of the \
+                     administrator.\n\nAsk for it now? It is given once and only lets you change the attributes of this shortcut (such as \
+                     \"hidden\"). While it is in a zone, no user sees the shortcut on the desktop.\n\n\
+                     If you choose No, it shows in the zone and on the desktop."
+                ),
+            };
             let ask = wide(ask);
             let yes = unsafe { MessageBoxW(None, PCWSTR(ask.as_ptr()), w!("RustyGroups"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES };
             if !yes {
@@ -397,7 +407,7 @@ fn conceal_and_tell(hwnd: HWND) {
             } else {
                 fail(&format!(
                     "{names}\n\n{}",
-                    t("The consent was not given. It stays in the zone and on the desktop.", "Acordul nu a fost dat. Rămâne și în zonă, și pe desktop.")
+                    t("The consent was not given. It stays in the zone and on the desktop.", "Acordul nu a fost dat. Rămâne și în zonă, și pe desktop.", "Die Zustimmung wurde nicht erteilt. Das Element bleibt in der Zone und auf dem Desktop.")
                 ));
             }
         });
@@ -571,7 +581,7 @@ fn menu(hwnd: HWND, at: POINT) {
     let chosen = unsafe {
         let (Ok(m), Ok(o)) = (CreatePopupMenu(), CreatePopupMenu()) else { return };
         if item.is_some() {
-            entry(m, MF_STRING, MENU_REMOVE, t("Remove from zone", "Scoate din zonă"));
+            entry(m, MF_STRING, MENU_REMOVE, t("Remove from zone", "Scoate din zonă", "Aus der Zone entfernen"));
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         }
         if grouping {
@@ -585,39 +595,40 @@ fn menu(hwnd: HWND, at: POINT) {
                 let _ = AppendMenuW(s, MF_STRING, MENU_ADD + i, PCWSTR(t.as_ptr()));
             }
             let kind = if add.is_empty() { MF_POPUP | MF_GRAYED } else { MF_POPUP };
-            entry(m, kind, s.0 as usize, t("A&dd from the desktop", "A&daugă de pe desktop"));
+            entry(m, kind, s.0 as usize, t("A&dd from the desktop", "A&daugă de pe desktop", "Vom Desktop &hinzufügen"));
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         }
-        entry(m, MF_STRING, MENU_NAME, t("&Rename…", "&Redenumește…"));
+        entry(m, MF_STRING, MENU_NAME, t("&Rename…", "&Redenumește…", "&Umbenennen…"));
         for p in [0, 20, 40, 60, 80, 100] {
             let t = wide(format!("&{p}%"));
             let _ = AppendMenuW(o, mark(p == opacity), MENU_OPACITY + p, PCWSTR(t.as_ptr()));
         }
-        entry(m, MF_POPUP, o.0 as usize, t("&Opacity", "&Opacitate"));
-        entry(m, mark(rolled), MENU_ROLL, t("Roll &up to the title", "&Strânge la titlu"));
+        entry(m, MF_POPUP, o.0 as usize, t("&Opacity", "&Opacitate", "&Deckkraft"));
+        entry(m, mark(rolled), MENU_ROLL, t("Roll &up to the title", "&Strânge la titlu", "Auf den &Titel einklappen"));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, MF_STRING, MENU_OPEN, t("Open the folder", "Deschide folderul"));
-        entry(m, MF_STRING, MENU_CHOOSE, t("Show a folder…", "Arată un folder…"));
+        entry(m, MF_STRING, MENU_OPEN, t("Open the folder", "Deschide folderul", "Ordner öffnen"));
+        entry(m, MF_STRING, MENU_CHOOSE, t("Show a folder…", "Arată un folder…", "Ordner anzeigen…"));
         if !grouping {
-            entry(m, MF_STRING, MENU_GROUP, t("Group files of the desktop", "Grupează fișiere de pe desktop"));
+            entry(m, MF_STRING, MENU_GROUP, t("Group files of the desktop", "Grupează fișiere de pe desktop", "Desktop-Dateien gruppieren"));
         }
         // apart from "roll up": the two were easily taken for each other
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, mark(autohide), MENU_HIDE, t("&Hide until the pointer is over it", "&Ascunde până trece mouse-ul"));
+        entry(m, mark(autohide), MENU_HIDE, t("&Hide until the pointer is over it", "&Ascunde până trece mouse-ul", "&Ausblenden, bis die Maus darüber ist"));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, MF_STRING, MENU_NEW, t("&New zone", "Zonă &nouă"));
+        entry(m, MF_STRING, MENU_NEW, t("&New zone", "Zonă &nouă", "&Neue Zone"));
         let last = if windows().len() < 2 { MF_GRAYED } else { MF_STRING };
-        entry(m, last, MENU_DELETE, t("D&elete the zone", "Ș&terge zona"));
+        entry(m, last, MENU_DELETE, t("D&elete the zone", "Ș&terge zona", "Zone &löschen"));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, mark(autostart::is_on()), MENU_START, t("Start with &Windows", "Pornește odată cu &Windows"));
+        entry(m, mark(autostart::is_on()), MENU_START, t("Start with &Windows", "Pornește odată cu &Windows", "Mit &Windows starten"));
         if let Ok(l) = CreatePopupMenu() {
             let now = lang::choice();
-            entry(l, mark(now.is_none()), MENU_AUTO, t("&Automatic", "&Automat"));
+            entry(l, mark(now.is_none()), MENU_AUTO, t("&Automatic", "&Automat", "&Automatisch"));
             entry(l, mark(now == Some("en")), MENU_ENGLISH, "&English");
             entry(l, mark(now == Some("ro")), MENU_ROMANIAN, "&Română");
-            entry(m, MF_POPUP, l.0 as usize, t("&Language", "&Limbă (Language)"));
+            entry(l, mark(now == Some("de")), MENU_GERMAN, "&Deutsch");
+            entry(m, MF_POPUP, l.0 as usize, t("&Language", "&Limbă (Language)", "&Sprache (Language)"));
         }
-        entry(m, MF_STRING, MENU_QUIT, t("Close RustyGroups", "Închide RustyGroups"));
+        entry(m, MF_STRING, MENU_QUIT, t("Close RustyGroups", "Închide RustyGroups", "RustyGroups schließen"));
         // without the foreground the menu does not close on a click elsewhere
         let _ = SetForegroundWindow(hwnd);
         let p = cursor();
@@ -682,8 +693,8 @@ fn menu(hwnd: HWND, at: POINT) {
                 std::thread::spawn(move || fail(&e));
             }
         }
-        MENU_AUTO..=MENU_ROMANIAN => {
-            lang::choose([None, Some("en"), Some("ro")][chosen - MENU_AUTO]);
+        MENU_AUTO..=MENU_GERMAN => {
+            lang::choose([None, Some("en"), Some("ro"), Some("de")][chosen - MENU_AUTO]);
             lang::apply();
             for h in windows() {
                 with(h, |a| {
@@ -728,10 +739,10 @@ fn delete(hwnd: HWND) {
         return;
     };
     let sure = n == 0 || {
-        let t = wide(if lang::romanian() {
-            format!("Ștergi zona „{title}”?\n\nFișierele din ea ({n}) rămân pe desktop și redevin vizibile acolo.")
-        } else {
-            format!("Delete the zone \"{title}\"?\n\nThe files in it ({n}) stay on the desktop and can be seen there again.")
+        let t = wide(match lang::now() {
+            Lang::Romanian => format!("Ștergi zona „{title}”?\n\nFișierele din ea ({n}) rămân pe desktop și redevin vizibile acolo."),
+            Lang::German => format!("Zone „{title}“ löschen?\n\nDie Dateien darin ({n}) bleiben auf dem Desktop und sind dort wieder sichtbar."),
+            Lang::English => format!("Delete the zone \"{title}\"?\n\nThe files in it ({n}) stay on the desktop and can be seen there again."),
         });
         unsafe { MessageBoxW(None, PCWSTR(t.as_ptr()), w!("RustyGroups"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES }
     };
@@ -1021,7 +1032,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     Ok(v) => (v, None),
                     Err(e) => {
                         let f = a.cfg.folder.clone().unwrap_or_default();
-                        (Vec::new(), Some(format!("{}\n{}\n{e}", t("The folder cannot be read:", "Folderul nu poate fi citit:"), f.display())))
+                        (Vec::new(), Some(format!("{}\n{}\n{e}", t("The folder cannot be read:", "Folderul nu poate fi citit:", "Der Ordner kann nicht gelesen werden:"), f.display())))
                     }
                 };
                 if !same {
