@@ -91,7 +91,7 @@ pub fn place(members: &mut Vec<Member>, path: &Path, before: Option<&Path>) {
 
 /// "Zone 1", "Zone 2" ...: the first that is free.
 pub fn new_title(taken: &[String]) -> String {
-    (1..).map(|n| format!("{} {n}", lang::t("Zone", "Zona"))).find(|t| !taken.contains(t)).unwrap_or_default()
+    (1..).map(|n| format!("{} {n}", lang::t("Zone", "Zona", "구역"))).find(|t| !taken.contains(t)).unwrap_or_default()
 }
 
 pub fn fresh(title: String, r: Rect) -> Zone {
