@@ -91,7 +91,11 @@ pub fn place(members: &mut Vec<Member>, path: &Path, before: Option<&Path>) {
 
 /// "Zone 1", "Zone 2" ...: the first that is free.
 pub fn new_title(taken: &[String]) -> String {
-    (1..).map(|n| format!("{} {n}", lang::t("Zone", "Zona"))).find(|t| !taken.contains(t)).unwrap_or_default()
+    numbered_title(&lang::t().zone, taken)
+}
+
+fn numbered_title(prefix: &str, taken: &[String]) -> String {
+    (1..).map(|n| format!("{prefix} {n}")).find(|t| !taken.contains(t)).unwrap_or_default()
 }
 
 pub fn fresh(title: String, r: Rect) -> Zone {
@@ -192,8 +196,9 @@ mod tests {
 
     #[test]
     fn a_new_zone_takes_the_first_free_name() {
-        assert_eq!(new_title(&["Games".into()]), "Zone 1");
-        assert_eq!(new_title(&["Zone 1".into(), "Zone 3".into()]), "Zone 2");
+        assert_eq!(numbered_title("Zone", &["Games".into()]), "Zone 1");
+        assert_eq!(numbered_title("Zone", &["Zone 1".into(), "Zone 3".into()]), "Zone 2");
+        assert_eq!(numbered_title("分组", &["分组 1".into(), "分组 3".into()]), "分组 2");
     }
 
     #[test]

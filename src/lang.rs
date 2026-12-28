@@ -1,42 +1,151 @@
-//! The language of the texts: English or Romanian.
-//!
-//! What the user picked in the menu comes first, then the language rustyfiles is in now (its `look.json`). An older rustyfiles has no
-//! such file: then the `--lang` it starts us with, its own setting (started with Windows there is no `--lang`), the language of Windows.
+//! A menu selection takes precedence over rustyfiles' look, --lang, its settings and Windows.
+//! Load packs once at startup so even a dialog on a worker thread can borrow the active strings.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use windows::Win32::Globalization::GetUserDefaultUILanguage;
+use serde::Deserialize;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
+use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 
-/// The place in `CODES` of what the user picked; 0: nothing picked.
-static CHOICE: AtomicU8 = AtomicU8::new(0);
-static ROMANIAN: AtomicBool = AtomicBool::new(false);
-const CODES: [&str; 3] = ["", "en", "ro"];
-
-pub fn romanian() -> bool {
-    ROMANIAN.load(Ordering::Relaxed)
+#[derive(Deserialize)]
+pub struct Texts {
+    pub name: String,
+    pub zone: String,
+    pub empty: String,
+    pub remove: String,
+    pub add: String,
+    pub rename: String,
+    pub opacity: String,
+    pub roll: String,
+    pub open_folder: String,
+    pub show_folder: String,
+    pub group: String,
+    pub hide: String,
+    pub new_zone: String,
+    pub delete_zone: String,
+    pub autostart: String,
+    pub automatic: String,
+    pub language: String,
+    pub quit: String,
+    pub confirm_delete: String,
+    pub ask_consent: String,
+    pub no_consent: String,
+    pub folder_error: String,
+    pub no_appdata: String,
 }
 
-pub fn t<'a>(english: &'a str, romanian_text: &'a str) -> &'a str {
-    if romanian() {
-        romanian_text
-    } else {
-        english
+impl Texts {
+    pub fn delete_question(&self, title: &str, count: usize) -> String {
+        // Insert user text last: a title can itself contain "{count}".
+        self.confirm_delete.replace("{count}", &count.to_string()).replace("{title}", title)
     }
 }
 
+pub struct Language {
+    pub code: String,
+    pub text: Texts,
+}
+
+// ACTIVE is zero-based. CHOICE includes the Automatic menu entry at position zero.
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+static CHOICE: AtomicUsize = AtomicUsize::new(0);
+
+pub fn languages() -> &'static [Language] {
+    static ALL: OnceLock<Vec<Language>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let dir = crate::config::dir().map(|d| d.join("languages"));
+        load(dir.as_deref())
+    })
+}
+
+fn parse(json: &str) -> Option<Texts> {
+    let fields: serde_json::Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()?;
+    for v in fields.as_object()?.values() {
+        let s = v.as_str()?;
+        if s.trim().is_empty() || s.contains('\0') {
+            return None;
+        }
+    }
+    let text: Texts = serde_json::from_value(fields).ok()?;
+    (text.confirm_delete.contains("{title}") && text.confirm_delete.contains("{count}")).then_some(text)
+}
+
+fn load(dir: Option<&Path>) -> Vec<Language> {
+    let mut all = [
+        ("en", include_str!("../languages/en.json")),
+        ("ro", include_str!("../languages/ro.json")),
+        ("zh-CN", include_str!("../languages/zh-CN.json")),
+    ]
+    .into_iter()
+    .map(|(code, json)| Language { code: code.into(), text: parse(json).expect("invalid built-in translation") })
+    .collect::<Vec<_>>();
+    let Some(files) = dir.and_then(|d| d.read_dir().ok()) else { return all };
+    let mut paths: Vec<_> = files.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+            continue;
+        }
+        let Some(code) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        if code.eq_ignore_ascii_case("system") || !code.split('-').all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            continue;
+        }
+        let Some(text) = std::fs::read_to_string(&path).ok().and_then(|s| parse(&s)) else {
+            crate::log(&format!("Invalid language file: {}", path.display()));
+            continue;
+        };
+        if let Some(existing) = all.iter_mut().find(|l| l.code.eq_ignore_ascii_case(code)) {
+            existing.text = text;
+        } else {
+            all.push(Language { code: code.into(), text });
+        }
+    }
+    all
+}
+
+pub fn t() -> &'static Texts {
+    &languages()[ACTIVE.load(Ordering::Relaxed)].text
+}
+
 pub fn choice() -> Option<&'static str> {
-    Some(CODES[CHOICE.load(Ordering::Relaxed) as usize]).filter(|c| !c.is_empty())
+    let index = CHOICE.load(Ordering::Relaxed).checked_sub(1)?;
+    Some(&languages()[index].code)
 }
 
 pub fn choose(code: Option<&str>) {
-    let i = CODES.iter().position(|c| Some(*c) == code).unwrap_or(0);
-    CHOICE.store(i as u8, Ordering::Relaxed);
+    let index = code.and_then(|c| find(languages(), c));
+    CHOICE.store(index.map_or(0, |i| i + 1), Ordering::Relaxed);
 }
 
-/// Works out the language to use from now on.
+/// Prefer an exact tag, then a less specific one. Rustyfiles calls Simplified Chinese zh-Hans.
+fn find(all: &[Language], code: &str) -> Option<usize> {
+    let tag = code.trim().replace('_', "-");
+    let mut part = tag.as_str();
+    let exact = |c: &str| all.iter().position(|l| l.code.eq_ignore_ascii_case(c));
+    loop {
+        if let Some(index) = exact(part) {
+            return Some(index);
+        }
+        if part.eq_ignore_ascii_case("zh") || part.eq_ignore_ascii_case("zh-Hans") {
+            return exact("zh-CN");
+        }
+        part = part.rsplit_once('-')?.0;
+    }
+}
+
+/// The first explicit language decides. As before, an unsupported language falls back to English.
+fn pick(all: &[Language], sources: [Option<&str>; 4], windows: &str) -> usize {
+    let code = sources.into_iter().flatten().map(str::trim).find(|s| !s.is_empty() && !s.eq_ignore_ascii_case("system"));
+    find(all, code.unwrap_or(windows)).unwrap_or(0)
+}
+
 pub fn apply() {
     let (look, said, theirs) = (crate::look::now(), said("--lang"), setting("language"));
-    let windows = unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x18;
-    ROMANIAN.store(pick([choice(), look.language.as_deref(), said.as_deref(), theirs.as_deref()], windows), Ordering::Relaxed);
+    let mut name = [0u16; 85];
+    let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, Some(&mut name), 0) };
+    let windows = String::from_utf16_lossy(&name[..(n - 1).max(0) as usize]);
+    let sources = [choice(), look.language.as_deref(), said.as_deref(), theirs.as_deref()];
+    ACTIVE.store(pick(languages(), sources, &windows), Ordering::Relaxed);
 }
 
 /// What follows `name` in the command line.
@@ -51,11 +160,6 @@ pub fn setting(name: &str) -> Option<String> {
     value(&std::fs::read_to_string(file).ok()?, name)
 }
 
-/// Whether it is Romanian: the first that names a language decides, else Windows.
-fn pick(said: [Option<&str>; 4], windows: bool) -> bool {
-    said.into_iter().flatten().find(|c| !c.is_empty() && *c != "system").map_or(windows, |c| c.to_lowercase().starts_with("ro"))
-}
-
 fn value(toml: &str, name: &str) -> Option<String> {
     toml.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == name).map(|(_, v)| v.trim().trim_matches('"').to_string())
 }
@@ -66,14 +170,42 @@ mod tests {
 
     #[test]
     fn the_first_that_names_a_language_decides() {
-        assert!(pick([None; 4], true) && !pick([None; 4], false));
-        assert!(pick([Some("ro"), Some("en"), Some("en"), Some("de")], false));
-        assert!(!pick([Some("en"), Some("ro"), Some("ro"), None], true));
-        assert!(pick([None, Some("ro"), Some("en"), None], false), "rustyfiles' language was changed after it started us");
-        assert!(pick([None, None, Some("system"), Some("ro")], false));
-        assert!(pick([None, None, Some("system"), Some("system")], true));
-        assert!(!pick([None, None, None, Some("tr")], true), "a language we do not have is English");
+        let all = load(None);
+        let selected = |sources, windows| all[pick(&all, sources, windows)].code.as_str();
+        assert_eq!(selected([None; 4], "ro-RO"), "ro");
+        assert_eq!(selected([None; 4], "en-US"), "en");
+        assert_eq!(selected([Some("ro"), Some("en"), Some("en"), Some("de")], "en"), "ro");
+        assert_eq!(selected([Some("en"), Some("ro"), Some("ro"), None], "ro"), "en");
+        assert_eq!(selected([None, Some("ro"), Some("en"), None], "en"), "ro");
+        assert_eq!(selected([None, None, Some("system"), Some("ro")], "en"), "ro");
+        assert_eq!(selected([None, None, Some("system"), Some("system")], "ro"), "ro");
+        assert_eq!(selected([None, None, None, Some("tr")], "ro"), "en");
+        assert_eq!(selected([None, Some("zh-Hans"), Some("en"), None], "ro"), "zh-CN");
+        assert_eq!(selected([Some("zh_CN"), Some("ro"), None, None], "en"), "zh-CN");
+        assert_eq!(selected([None; 4], "zh-CN"), "zh-CN");
+        assert_eq!(selected([None, None, Some("zh"), None], "en"), "zh-CN");
         assert_eq!(value("theme = \"dark\"\nlanguage = \"ro\"\n", "language").as_deref(), Some("ro"));
         assert_eq!(value("language_x = \"ro\"\n", "language"), None);
+    }
+
+    #[test]
+    fn a_pack_can_override_or_add_a_language() {
+        let d = std::env::temp_dir().join(format!("rustygroups-languages-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let zh = include_str!("../languages/zh-CN.json");
+        let original = parse(zh).unwrap();
+        assert!(original.delete_question("工作 {count}", 3).contains("工作 {count}"));
+        assert!(original.delete_question("工作", 3).contains("3 个项目"));
+        assert!(parse(&zh.replace("{title}", "")).is_none());
+        assert!(parse(&zh.replace("\"分组\"", "\"\"")).is_none());
+        std::fs::write(d.join("zh-CN.json"), format!("\u{feff}{}", zh.replace("分组", "区域"))).unwrap();
+        std::fs::write(d.join("fr.json"), zh.replace("分组", "Groupe")).unwrap();
+        std::fs::write(d.join("ro.json"), "{}").unwrap();
+        let all = load(Some(&d));
+        assert_eq!(all.len(), 4);
+        assert_eq!(all[find(&all, "zh-Hans").unwrap()].text.zone, "区域");
+        assert_eq!(all[find(&all, "fr-FR").unwrap()].text.zone, "Groupe");
+        assert_eq!(all[find(&all, "ro").unwrap()].text.zone, "Zona");
+        std::fs::remove_dir_all(d).unwrap();
     }
 }
