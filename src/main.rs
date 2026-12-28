@@ -386,10 +386,10 @@ fn conceal_and_tell(hwnd: HWND) {
                      Dacă alegi Nu, apare și în zonă, și pe desktop."
                 ),
                 lang::Lang::Ko => format!(
-                    "{names}\n\n이 항목은 공용 바탕 화면에 있으므로 관리자 권한 없이는 Windows에서 숨길 수 없습니다.\n\n\
-                     지금 권한을 요청할까요? 한 번만 요청되며 이 바로 가기의 속성(예: \"숨김\")만 변경할 수 있게 허용합니다. \
-                     구역에 있는 동안에는 어떤 사용자의 바탕 화면에도 이 바로 가기가 표시되지 않습니다.\n\n\
-                     아니요를 선택하면 구역과 바탕 화면에 모두 표시됩니다."
+                    "{names}\n\n이 항목은 모든 사용자가 함께 쓰는 공용 바탕 화면에 있어서 관리자 승인 없이는 Windows에서 숨길 수 없어요.\n\n\
+                     지금 승인을 요청할까요? 한 번만 승인하면 되며 이 바로 가기의 속성(예: “숨김”)만 변경할 수 있게 허용해요. \
+                     구역에 있는 동안에는 어떤 사용자의 바탕 화면에도 이 바로 가기가 표시되지 않아요.\n\n\
+                     “아니요”를 선택하면 구역과 바탕 화면에 모두 표시돼요."
                 ),
                 lang::Lang::En => format!(
                     "{names}\n\nIt is on the desktop all users share, and Windows does not let you hide it there without the consent of the \
@@ -414,7 +414,7 @@ fn conceal_and_tell(hwnd: HWND) {
                     t(
                         "The consent was not given. It stays in the zone and on the desktop.",
                         "Acordul nu a fost dat. Rămâne și în zonă, și pe desktop.",
-                        "권한이 부여되지 않았습니다. 구역과 바탕 화면에 모두 표시됩니다.",
+                        "승인되지 않았어요. 구역과 바탕 화면에 모두 그대로 표시돼요.",
                     )
                 ));
             }
@@ -634,7 +634,7 @@ fn menu(hwnd: HWND, at: POINT) {
             entry(l, mark(now == Some("en")), MENU_ENGLISH, "&English");
             entry(l, mark(now == Some("ro")), MENU_ROMANIAN, "&Română");
             entry(l, mark(now == Some("ko")), MENU_KOREAN, "한국어(&K)");
-            entry(m, MF_POPUP, l.0 as usize, t("&Language", "&Limbă (Language)", "언어(&L) (Language)"));
+            entry(m, MF_POPUP, l.0 as usize, t("&Language", "&Limbă (Language)", "언어 (&Language)"));
         }
         entry(m, MF_STRING, MENU_QUIT, t("Close RustyGroups", "Închide RustyGroups", "RustyGroups 종료"));
         // without the foreground the menu does not close on a click elsewhere
@@ -749,7 +749,7 @@ fn delete(hwnd: HWND) {
     let sure = n == 0 || {
         let t = wide(match lang::current() {
             lang::Lang::Ro => format!("Ștergi zona „{title}”?\n\nFișierele din ea ({n}) rămân pe desktop și redevin vizibile acolo."),
-            lang::Lang::Ko => format!("“{title}” 구역을 삭제할까요?\n\n구역에 있는 파일({n}개)은 바탕 화면에 그대로 남고 다시 표시됩니다."),
+            lang::Lang::Ko => format!("“{title}” 구역을 삭제할까요?\n\n구역에 있는 파일({n}개)은 바탕 화면에 그대로 남으며 다시 표시돼요."),
             lang::Lang::En => format!("Delete the zone \"{title}\"?\n\nThe files in it ({n}) stay on the desktop and can be seen there again."),
         });
         unsafe { MessageBoxW(None, PCWSTR(t.as_ptr()), w!("RustyGroups"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES }
@@ -1044,7 +1044,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                             Vec::new(),
                             Some(format!(
                                 "{}\n{}\n{e}",
-                                t("The folder cannot be read:", "Folderul nu poate fi citit:", "폴더를 읽을 수 없습니다:"),
+                                t("The folder cannot be read:", "Folderul nu poate fi citit:", "폴더를 읽을 수 없어요:"),
                                 f.display()
                             )),
                         )

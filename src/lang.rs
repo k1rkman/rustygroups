@@ -47,12 +47,16 @@ pub fn choose(code: Option<&str>) {
 /// Works out the language to use from now on.
 pub fn apply() {
     let (look, said, theirs) = (crate::look::now(), said("--lang"), setting("language"));
-    let windows = match unsafe { GetUserDefaultUILanguage() } & 0x3ff {
+    let windows = from_windows(unsafe { GetUserDefaultUILanguage() });
+    ACTIVE.store(pick([choice(), look.language.as_deref(), said.as_deref(), theirs.as_deref()], windows) as u8, Ordering::Relaxed);
+}
+
+fn from_windows(id: u16) -> Lang {
+    match id & 0x3ff {
         0x18 => Lang::Ro,
         0x12 => Lang::Ko,
         _ => Lang::En,
-    };
-    ACTIVE.store(pick([choice(), look.language.as_deref(), said.as_deref(), theirs.as_deref()], windows) as u8, Ordering::Relaxed);
+    }
 }
 
 /// What follows `name` in the command line.
@@ -103,9 +107,12 @@ mod tests {
         assert_eq!(pick([Some("en"), Some("ro"), Some("ro"), None], Lang::Ro), Lang::En);
         assert_eq!(pick([None, Some("ro"), Some("en"), None], Lang::En), Lang::Ro, "rustyfiles' language was changed after it started us");
         assert_eq!(pick([None, Some("ko-KR"), Some("en"), None], Lang::En), Lang::Ko);
+        assert_eq!(pick([None, Some("ko_KR"), Some("en"), None], Lang::En), Lang::Ko);
+        assert_eq!(pick([None, Some("KO"), Some("en"), None], Lang::En), Lang::Ko);
         assert_eq!(pick([None, None, Some("system"), Some("ro")], Lang::En), Lang::Ro);
         assert_eq!(pick([None, None, Some("system"), Some("system")], Lang::Ko), Lang::Ko);
         assert_eq!(pick([None, None, None, Some("tr")], Lang::Ro), Lang::En, "a language we do not have is English");
+        assert_eq!([0x0412, 0x0418, 0x0409].map(from_windows), [Lang::Ko, Lang::Ro, Lang::En]);
         assert_eq!(value("theme = \"dark\"\nlanguage = \"ro\"\n", "language").as_deref(), Some("ro"));
         assert_eq!(value("language_x = \"ro\"\n", "language"), None);
     }
