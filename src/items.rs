@@ -103,7 +103,7 @@ pub fn watch(source: Source, icon: i32, hwnd: HWND, msg: u32, out: Shared) -> Ar
                 same
             };
             // the icons at once, the thumbnails as they are ready: making them for many photos takes a while
-            let todo = list.as_mut().map(|v| thumbs.known(v)).unwrap_or_default();
+            let todo = list.as_mut().map(|v| thumbs.known(v, crate::desktop::icons_only())).unwrap_or_default();
             idle = if give(&list) { idle + 1 } else { 0 };
             let more = !todo.is_empty();
             let mut shown = std::time::Instant::now();
@@ -194,9 +194,9 @@ type Stamp = (u64, u64);
 struct Thumbs(HashMap<PathBuf, (Stamp, Option<Picture>)>);
 
 impl Thumbs {
-    /// Puts in the ones there are and returns the files still to be asked for.
-    fn known(&mut self, items: &mut [Item]) -> Vec<(usize, Stamp)> {
-        if crate::desktop::icons_only() {
+    /// Puts in the ones there are and returns the files still to be asked for; none with Explorer's "never thumbnails" (`icons_only`).
+    fn known(&mut self, items: &mut [Item], icons_only: bool) -> Vec<(usize, Stamp)> {
+        if icons_only {
             self.0.clear();
             return Vec::new();
         }
@@ -301,7 +301,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let mut thumbs = Thumbs::default();
             let mut items = read(&d, 48).unwrap();
-            let todo = thumbs.known(&mut items);
+            let todo = thumbs.known(&mut items, false);
             assert_eq!(todo.len(), 2);
             for (i, stamp) in todo {
                 let pic = thumbs.make(&items[i].path, stamp, 48);
@@ -313,10 +313,12 @@ mod tests {
                 }
             }
             // both are known now; a file with another content is asked for again
-            assert!(thumbs.known(&mut items).is_empty());
+            assert!(thumbs.known(&mut items, false).is_empty());
             assert!(items.iter().any(|i| i.path == photo && i.icon.as_ref().is_some_and(|p| p.w > p.h)));
             std::fs::write(&photo, [bmp(255), vec![0]].concat()).unwrap();
-            assert_eq!(thumbs.known(&mut items).len(), 1);
+            assert_eq!(thumbs.known(&mut items, false).len(), 1);
+            // "Always show icons, never thumbnails"
+            assert!(thumbs.known(&mut items, true).is_empty() && thumbs.0.is_empty());
             let _ = SetFileAttributesW(PCWSTR(wide(&photo).as_ptr()), FILE_ATTRIBUTE_OFFLINE);
             assert_eq!(has_thumbnail(&photo), None);
             CoUninitialize();
