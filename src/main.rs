@@ -1000,6 +1000,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_LIST => {
             with(hwnd, |a| {
                 a.conceal();
+                // a file was only written to (a log): there is nothing new to draw
+                if wp.0 == 1 {
+                    return;
+                }
                 let list = a.shared.lock().unwrap().clone();
                 // the same items read again: an item that is just being taken hold of stays held
                 let same = list.as_ref().is_ok_and(|v| v.iter().map(|i| &i.path).eq(a.items.iter().map(|i| &i.path)));

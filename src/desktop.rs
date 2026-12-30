@@ -91,6 +91,11 @@ pub fn icon_size() -> Option<i32> {
     Some(size.clamp(16, 256) as i32)
 }
 
+/// Explorer's "Always show icons, never thumbnails".
+pub fn icons_only() -> bool {
+    dword(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"), w!("IconsOnly")) == Some(1)
+}
+
 fn dword(key: PCWSTR, name: PCWSTR) -> Option<u32> {
     let (mut v, mut len) = (0u32, 4u32);
     let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut len)) };
