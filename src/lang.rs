@@ -74,6 +74,7 @@ fn load(dir: Option<&Path>) -> Vec<Language> {
     let mut all = [
         ("en", include_str!("../languages/en.json")),
         ("de", include_str!("../languages/de.json")),
+        ("ko", include_str!("../languages/ko.json")),
         ("ro", include_str!("../languages/ro.json")),
         ("zh-CN", include_str!("../languages/zh-CN.json")),
     ]
@@ -186,9 +187,23 @@ mod tests {
         assert_eq!(selected([None; 4], "zh-CN"), "zh-CN");
         assert_eq!(selected([None, Some("de-DE"), Some("en"), None], "ro"), "de");
         assert_eq!(selected([None; 4], "de-AT"), "de");
+        assert_eq!(selected([None, Some("ko_KR"), Some("en"), None], "ro"), "ko");
+        assert_eq!(selected([None; 4], "ko-KR"), "ko");
         assert_eq!(selected([None, None, Some("zh"), None], "en"), "zh-CN");
         assert_eq!(value("theme = \"dark\"\nlanguage = \"ro\"\n", "language").as_deref(), Some("ro"));
         assert_eq!(value("language_x = \"ro\"\n", "language"), None);
+    }
+
+    #[test]
+    fn no_two_entries_of_a_menu_share_an_access_key() {
+        for l in load(None) {
+            let t = &l.text;
+            let menu = [&t.add, &t.rename, &t.opacity, &t.roll, &t.hide, &t.new_zone, &t.delete_zone, &t.autostart, &t.language];
+            let mut keys: Vec<_> = menu.iter().map(|s| s.split_once('&').unwrap().1.chars().next().unwrap().to_lowercase().to_string()).collect();
+            keys.sort();
+            keys.dedup();
+            assert_eq!(keys.len(), menu.len(), "{}", l.code);
+        }
     }
 
     #[test]
@@ -205,7 +220,7 @@ mod tests {
         std::fs::write(d.join("fr.json"), zh.replace("分组", "Groupe")).unwrap();
         std::fs::write(d.join("ro.json"), "{}").unwrap();
         let all = load(Some(&d));
-        assert_eq!(all.len(), 5);
+        assert_eq!(all.len(), 6);
         assert_eq!(all[find(&all, "zh-Hans").unwrap()].text.zone, "区域");
         assert_eq!(all[find(&all, "fr-FR").unwrap()].text.zone, "Groupe");
         assert_eq!(all[find(&all, "ro").unwrap()].text.zone, "Zona");

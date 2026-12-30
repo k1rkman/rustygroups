@@ -27,7 +27,8 @@ rustyfiles (sau de Explorer) și sub toate celelalte ferestre, inclusiv după Wi
 - **Pornire automată:** clic dreapta › Pornește odată cu Windows. Oprită de la început; la dezinstalare se șterge singură.
 - **Aspectul:** zonele urmează rustyfiles din mers: tema și culorile, accentul, materialul ferestrelor (Mica, Mica Alt, Acrylic, Solid, HyperGlass), fontul și mărimea textului. Fără fișierul de aspect
   al rustyfiles urmează tema și accentul din Windows. Opacitatea fiecărei zone rămâne a ta.
-- **Limba:** clic dreapta › Limbă (Language). Automat înseamnă limba din rustyfiles, apoi cea din Windows.
+- **Limba:** clic dreapta › Limbă (Language). Automat înseamnă limba din rustyfiles, apoi cea din Windows. Sunt incluse româna, engleza, germana, coreeana
+  și chineza simplificată; o altă limbă se poate adăuga cu un fișier (vezi [README.md](README.md#language-packs)).
 - **Redenumire:** clic dreapta › Redenumește… (Enter păstrează, Esc renunță).
 - **Opacitate:** clic dreapta › Opacitate, de la 0% la 100%. Se schimbă doar fundalul, nu și iconițele.
 - **Strângere la titlu:** dublu clic pe titlu sau din meniu. Zona strânsă se deschide cât timp mouse-ul e pe ea.
