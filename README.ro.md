@@ -19,6 +19,8 @@ rustyfiles (sau de Explorer) și sub toate celelalte ferestre, inclusiv după Wi
   trase în afara desktopului.) Cele de sistem se ascund prin setarea Windows „Desktop icon settings”; cele din
   `C:\Users\Public\Desktop` cer o dată acordul administratorului, care dă contului tău doar dreptul de a le schimba atributele.
 - **Mărimea iconițelor** este cea de pe desktop și se schimbă odată cu ea.
+- **Miniaturi:** pozele și celelalte fișiere pentru care Windows are o miniatură o arată; la început apare iconița. Fișierele aflate doar
+  în cloud rămân cu iconița, ca să nu se descarce nimic, la fel folderele, scurtăturile și programele.
 - **Scoatere:** trage iconița înapoi pe desktop, sau clic dreapta › Scoate din zonă. Un fișier tras în alt program sau folder iese și
   el din zonă.
 - **Deschidere:** dublu clic. Folderele se deschid în rustyfiles.

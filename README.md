@@ -26,6 +26,8 @@ In rustyfiles' look, here HyperGlass in its dark theme and Acrylic in its light 
 - **Order:** drag an icon to another place in the zone; a blue line shows where it goes. A zone that shows a folder is in
   alphabetical order.
 - **Take out:** drag the icon back to the desktop, or right click › Remove from zone.
+- **Thumbnails:** pictures, and other files Windows has a thumbnail for, show it; the icon comes first. Files that are only in the cloud
+  keep their icon, so that nothing is downloaded, and so do folders, shortcuts and programs.
 - **Open:** double click. Folders open in rustyfiles.
 - **More zones:** right click › New zone. Icons can be dragged from one zone to another. Deleting a zone shows its files on the desktop
   again; the last zone cannot be deleted.
