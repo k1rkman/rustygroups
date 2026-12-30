@@ -84,11 +84,8 @@ const MENU_HIDE: usize = 8;
 const MENU_NEW: usize = 9;
 const MENU_DELETE: usize = 10;
 const MENU_START: usize = 11;
-const MENU_AUTO: usize = 12;
-const MENU_ENGLISH: usize = 13;
-const MENU_ROMANIAN: usize = 14;
-/// Plus the place in the list of what can be added.
-const MENU_ADD: usize = 300;
+/// Automatic, then one entry per language, then the items to add from the desktop.
+const MENU_AUTO: usize = 300;
 /// Plus the percentage.
 const MENU_OPACITY: usize = 100;
 
@@ -107,7 +104,7 @@ struct App {
     shared: Shared,
     stop: Arc<AtomicBool>,
     items: Vec<Item>,
-    note: Option<String>,
+    folder_error: Option<String>,
     hover: Option<usize>,
     selected: Option<usize>,
     drop: bool,
@@ -236,7 +233,9 @@ impl App {
         self.motion.aim(on(!self.collapsed()), on(!self.ghost()), hwnd, WM_FRAME);
         let layout = self.layout(scale(hwnd));
         self.scroll = layout.scroll;
-        let empty = self.items.is_empty().then_some(t("Drop files, folders or shortcuts here", "Trage aici fișiere, foldere sau scurtături"));
+        let text = t();
+        let empty = self.items.is_empty().then_some(text.empty.as_str());
+        let error = self.folder_error.as_ref().map(|e| format!("{}\n{e}", text.folder_error));
         let look = look::now();
         let (opacity, place) = (self.cfg.opacity.min(100) as f32 / 100.0, Rect { w: layout.w, h: layout.h, ..self.cfg.rect() });
         let material = self.under.ready(hwnd, &look, layout.px(8) as f32);
@@ -252,7 +251,7 @@ impl App {
                 look: &look,
                 title: &self.cfg.title,
                 items: &self.items,
-                note: self.note.as_deref().or(empty),
+                note: error.as_deref().or(empty),
                 hover: self.hover,
                 selected: self.selected,
                 drop: self.drop,
@@ -373,18 +372,7 @@ fn conceal_and_tell(hwnd: HWND) {
         let names = failed.iter().map(|p| items::name(p)).collect::<Vec<_>>().join(", ");
         let zone = hwnd.0 as isize;
         std::thread::spawn(move || {
-            let ask = if lang::romanian() { format!(
-                "{names}\n\nEste pe desktopul comun al tuturor utilizatorilor, iar Windows nu te lasă să o ascunzi de acolo fără acordul \
-                 administratorului.\n\nCeri acordul acum? Se dă o singură dată și îți permite doar să schimbi atributele acestei \
-                 scurtături (de exemplu „ascuns”). Cât timp e în zonă, scurtătura nu se vede pe desktop la niciun utilizator.\n\n\
-                 Dacă alegi Nu, apare și în zonă, și pe desktop."
-            ) } else { format!(
-                "{names}\n\nIt is on the desktop all users share, and Windows does not let you hide it there without the consent of the \
-                 administrator.\n\nAsk for it now? It is given once and only lets you change the attributes of this shortcut (such as \
-                 \"hidden\"). While it is in a zone, no user sees the shortcut on the desktop.\n\n\
-                 If you choose No, it shows in the zone and on the desktop."
-            ) };
-            let ask = wide(ask);
+            let ask = wide(format!("{names}\n\n{}", t().ask_consent));
             let yes = unsafe { MessageBoxW(None, PCWSTR(ask.as_ptr()), w!("RustyGroups"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES };
             if !yes {
                 return;
@@ -395,10 +383,7 @@ fn conceal_and_tell(hwnd: HWND) {
                     let _ = PostMessageW(HWND(zone as *mut _), WM_LIST, WPARAM(0), LPARAM(0));
                 }
             } else {
-                fail(&format!(
-                    "{names}\n\n{}",
-                    t("The consent was not given. It stays in the zone and on the desktop.", "Acordul nu a fost dat. Rămâne și în zonă, și pe desktop.")
-                ));
+                fail(&format!("{names}\n\n{}", t().no_consent));
             }
         });
     }
@@ -568,10 +553,13 @@ fn menu(hwnd: HWND, at: POINT) {
     let split = system.iter().filter(|p| is_new(p)).count();
     let add: Vec<PathBuf> = system.into_iter().chain(shared).filter(is_new).collect();
     let mark = |on: bool| if on { MF_STRING | MF_CHECKED } else { MF_STRING };
+    let text = t();
+    let languages = lang::languages();
+    let menu_add = MENU_AUTO + 1 + languages.len();
     let chosen = unsafe {
         let (Ok(m), Ok(o)) = (CreatePopupMenu(), CreatePopupMenu()) else { return };
         if item.is_some() {
-            entry(m, MF_STRING, MENU_REMOVE, t("Remove from zone", "Scoate din zonă"));
+            entry(m, MF_STRING, MENU_REMOVE, &text.remove);
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         }
         if grouping {
@@ -582,42 +570,43 @@ fn menu(hwnd: HWND, at: POINT) {
                 }
                 // (a single & would underline the next letter)
                 let t = wide(items::name(p).replace('&', "&&"));
-                let _ = AppendMenuW(s, MF_STRING, MENU_ADD + i, PCWSTR(t.as_ptr()));
+                let _ = AppendMenuW(s, MF_STRING, menu_add + i, PCWSTR(t.as_ptr()));
             }
             let kind = if add.is_empty() { MF_POPUP | MF_GRAYED } else { MF_POPUP };
-            entry(m, kind, s.0 as usize, t("A&dd from the desktop", "A&daugă de pe desktop"));
+            entry(m, kind, s.0 as usize, &text.add);
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         }
-        entry(m, MF_STRING, MENU_NAME, t("&Rename…", "&Redenumește…"));
+        entry(m, MF_STRING, MENU_NAME, &text.rename);
         for p in [0, 20, 40, 60, 80, 100] {
             let t = wide(format!("&{p}%"));
             let _ = AppendMenuW(o, mark(p == opacity), MENU_OPACITY + p, PCWSTR(t.as_ptr()));
         }
-        entry(m, MF_POPUP, o.0 as usize, t("&Opacity", "&Opacitate"));
-        entry(m, mark(rolled), MENU_ROLL, t("Roll &up to the title", "&Strânge la titlu"));
+        entry(m, MF_POPUP, o.0 as usize, &text.opacity);
+        entry(m, mark(rolled), MENU_ROLL, &text.roll);
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, MF_STRING, MENU_OPEN, t("Open the folder", "Deschide folderul"));
-        entry(m, MF_STRING, MENU_CHOOSE, t("Show a folder…", "Arată un folder…"));
+        entry(m, MF_STRING, MENU_OPEN, &text.open_folder);
+        entry(m, MF_STRING, MENU_CHOOSE, &text.show_folder);
         if !grouping {
-            entry(m, MF_STRING, MENU_GROUP, t("Group files of the desktop", "Grupează fișiere de pe desktop"));
+            entry(m, MF_STRING, MENU_GROUP, &text.group);
         }
         // apart from "roll up": the two were easily taken for each other
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, mark(autohide), MENU_HIDE, t("&Hide until the pointer is over it", "&Ascunde până trece mouse-ul"));
+        entry(m, mark(autohide), MENU_HIDE, &text.hide);
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, MF_STRING, MENU_NEW, t("&New zone", "Zonă &nouă"));
+        entry(m, MF_STRING, MENU_NEW, &text.new_zone);
         let last = if windows().len() < 2 { MF_GRAYED } else { MF_STRING };
-        entry(m, last, MENU_DELETE, t("D&elete the zone", "Ș&terge zona"));
+        entry(m, last, MENU_DELETE, &text.delete_zone);
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, mark(autostart::is_on()), MENU_START, t("Start with &Windows", "Pornește odată cu &Windows"));
+        entry(m, mark(autostart::is_on()), MENU_START, &text.autostart);
         if let Ok(l) = CreatePopupMenu() {
             let now = lang::choice();
-            entry(l, mark(now.is_none()), MENU_AUTO, t("&Automatic", "&Automat"));
-            entry(l, mark(now == Some("en")), MENU_ENGLISH, "&English");
-            entry(l, mark(now == Some("ro")), MENU_ROMANIAN, "&Română");
-            entry(m, MF_POPUP, l.0 as usize, t("&Language", "&Limbă (Language)"));
+            entry(l, mark(now.is_none()), MENU_AUTO, &text.automatic);
+            for (i, language) in languages.iter().enumerate() {
+                entry(l, mark(now == Some(language.code.as_str())), MENU_AUTO + 1 + i, &language.text.name);
+            }
+            entry(m, MF_POPUP, l.0 as usize, &text.language);
         }
-        entry(m, MF_STRING, MENU_QUIT, t("Close RustyGroups", "Închide RustyGroups"));
+        entry(m, MF_STRING, MENU_QUIT, &text.quit);
         // without the foreground the menu does not close on a click elsewhere
         let _ = SetForegroundWindow(hwnd);
         let p = cursor();
@@ -682,8 +671,9 @@ fn menu(hwnd: HWND, at: POINT) {
                 std::thread::spawn(move || fail(&e));
             }
         }
-        MENU_AUTO..=MENU_ROMANIAN => {
-            lang::choose([None, Some("en"), Some("ro")][chosen - MENU_AUTO]);
+        n if (MENU_AUTO..menu_add).contains(&n) => {
+            let code = n.checked_sub(MENU_AUTO + 1).map(|i| languages[i].code.as_str());
+            lang::choose(code);
             lang::apply();
             for h in windows() {
                 with(h, |a| {
@@ -693,8 +683,8 @@ fn menu(hwnd: HWND, at: POINT) {
             }
         }
         MENU_QUIT => quit(hwnd),
-        n if n >= MENU_ADD => {
-            if let Some(p) = add.get(n - MENU_ADD) {
+        n if n >= menu_add => {
+            if let Some(p) = add.get(n - menu_add) {
                 group(hwnd, vec![p.clone()], usize::MAX);
             }
         }
@@ -728,11 +718,7 @@ fn delete(hwnd: HWND) {
         return;
     };
     let sure = n == 0 || {
-        let t = wide(if lang::romanian() {
-            format!("Ștergi zona „{title}”?\n\nFișierele din ea ({n}) rămân pe desktop și redevin vizibile acolo.")
-        } else {
-            format!("Delete the zone \"{title}\"?\n\nThe files in it ({n}) stay on the desktop and can be seen there again.")
-        });
+        let t = wide(t().delete_question(&title, n));
         unsafe { MessageBoxW(None, PCWSTR(t.as_ptr()), w!("RustyGroups"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES }
     };
     with(hwnd, |a| a.menu = false);
@@ -1017,11 +1003,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let list = a.shared.lock().unwrap().clone();
                 // the same items read again: an item that is just being taken hold of stays held
                 let same = list.as_ref().is_ok_and(|v| v.iter().map(|i| &i.path).eq(a.items.iter().map(|i| &i.path)));
-                (a.items, a.note) = match list {
+                (a.items, a.folder_error) = match list {
                     Ok(v) => (v, None),
                     Err(e) => {
                         let f = a.cfg.folder.clone().unwrap_or_default();
-                        (Vec::new(), Some(format!("{}\n{}\n{e}", t("The folder cannot be read:", "Folderul nu poate fi citit:"), f.display())))
+                        (Vec::new(), Some(format!("{}\n{e}", f.display())))
                     }
                 };
                 if !same {
@@ -1255,7 +1241,7 @@ fn create(cfg: Zone) -> Result<HWND, String> {
             shared: Arc::new(Mutex::new(Ok(Vec::new()))),
             stop: Arc::new(AtomicBool::new(false)),
             items: Vec::new(),
-            note: None,
+            folder_error: None,
             hover: None,
             selected: None,
             drop: false,
@@ -1334,7 +1320,7 @@ fn run() -> Result<(), String> {
                 }
             } else if leave && !running {
                 // the zone was ended by force: show what it left hidden
-                let dir = config::dir().ok_or("APPDATA is not set")?;
+                let dir = config::dir().ok_or_else(|| t().no_appdata.clone())?;
                 if dir.join("config.json").exists() {
                     let mut zones = config::load(&dir)?;
                     zones.iter_mut().for_each(reveal);
@@ -1344,7 +1330,7 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
 
-        let dir = config::dir().ok_or("APPDATA is not set")?;
+        let dir = config::dir().ok_or_else(|| t().no_appdata.clone())?;
         let zones = config::load(&dir)?;
         lang::apply();
         // all of them, before the first window saves: a start that is broken off loses none

@@ -6,7 +6,7 @@ Named zones on the Windows desktop that group its icons, or show a folder. Made 
 [rustyfiles](https://github.com/gelenmedya/rustyfiles): a separate program whose zones stay just above the desktop that rustyfiles (or
 Explorer) draws and under every other window, also after Win+D.
 
-[Română](README.ro.md)
+[Română](README.ro.md) · [简体中文](README.zh-CN.md)
 
 ![Four zones on a desktop](assets/zones.png)
 
@@ -38,7 +38,15 @@ In rustyfiles' look, here HyperGlass in its dark theme and Acrylic in its light 
 - **Look:** the zones follow rustyfiles while they run (its `look.json`): theme and colours, accent, window material (Mica, Mica Alt,
   Acrylic, Solid, HyperGlass), font and text size. Without that file they take the theme and the material from rustyfiles' settings, else
   the theme from Windows. The opacity of each zone is your own; at 100 % the material shows best.
-- **Language:** right click. English or Romanian; Automatic follows rustyfiles, then Windows.
+- **Language:** right click. English, Romanian and Simplified Chinese are built in. Automatic follows rustyfiles, then Windows.
+
+### Language packs
+
+Choose **Language → 简体中文** to save `"language": "zh-CN"` in `config.json`. Existing zone titles stay as you named them.
+To add a language, create `%APPDATA%\rustygroups\languages` and copy [en.json](languages/en.json) into it.
+Name the copy after the language tag (for instance, `fr.json`). Translate the values, including the
+menu label `name`. Keep all keys and both `{title}` and `{count}` in `confirm_delete`. Save as UTF-8 and restart RustyGroups.
+A valid pack with the same tag replaces its built-in translation. Invalid packs are skipped and logged to `rustygroups.log`.
 
 ## What it leaves on your PC
 

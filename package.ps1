@@ -61,7 +61,7 @@ public static class Icon {
 [Icon]::Put($exe, "$root\assets\rustygroups.ico")
 
 $zip = "$dist\rustygroups-$version-x64.zip"
-Compress-Archive -Force -DestinationPath $zip -Path $exe, "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md", "$root\README.md"
+Compress-Archive -Force -DestinationPath $zip -Path $exe, "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md", "$root\README.md", "$root\README.zh-CN.md", "$root\languages"
 Copy-Item -Force "$root\assets\rustygroups-256.png" $dist
 
 $text = [IO.File]::ReadAllText("$root\addon.json") | ConvertFrom-Json
