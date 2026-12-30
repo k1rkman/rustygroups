@@ -73,6 +73,7 @@ fn parse(json: &str) -> Option<Texts> {
 fn load(dir: Option<&Path>) -> Vec<Language> {
     let mut all = [
         ("en", include_str!("../languages/en.json")),
+        ("de", include_str!("../languages/de.json")),
         ("ro", include_str!("../languages/ro.json")),
         ("zh-CN", include_str!("../languages/zh-CN.json")),
     ]
@@ -183,6 +184,8 @@ mod tests {
         assert_eq!(selected([None, Some("zh-Hans"), Some("en"), None], "ro"), "zh-CN");
         assert_eq!(selected([Some("zh_CN"), Some("ro"), None, None], "en"), "zh-CN");
         assert_eq!(selected([None; 4], "zh-CN"), "zh-CN");
+        assert_eq!(selected([None, Some("de-DE"), Some("en"), None], "ro"), "de");
+        assert_eq!(selected([None; 4], "de-AT"), "de");
         assert_eq!(selected([None, None, Some("zh"), None], "en"), "zh-CN");
         assert_eq!(value("theme = \"dark\"\nlanguage = \"ro\"\n", "language").as_deref(), Some("ro"));
         assert_eq!(value("language_x = \"ro\"\n", "language"), None);
@@ -202,7 +205,7 @@ mod tests {
         std::fs::write(d.join("fr.json"), zh.replace("分组", "Groupe")).unwrap();
         std::fs::write(d.join("ro.json"), "{}").unwrap();
         let all = load(Some(&d));
-        assert_eq!(all.len(), 4);
+        assert_eq!(all.len(), 5);
         assert_eq!(all[find(&all, "zh-Hans").unwrap()].text.zone, "区域");
         assert_eq!(all[find(&all, "fr-FR").unwrap()].text.zone, "Groupe");
         assert_eq!(all[find(&all, "ro").unwrap()].text.zone, "Zona");
