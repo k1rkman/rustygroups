@@ -32,7 +32,8 @@ pub fn is_on() -> bool {
 
 pub fn set(on: bool) -> Result<(), String> {
     if on {
-        write(&std::env::current_exe().map_err(|e| e.to_string())?)
+        let me = std::env::current_exe().map_err(|e| e.to_string())?;
+        write(&steady(&me).unwrap_or(me))
     } else if is_on() {
         unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key(), NAME) }.ok().map_err(|e| e.to_string())
     } else {
@@ -45,9 +46,39 @@ fn write(exe: &Path) -> Result<(), String> {
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key(), NAME, REG_SZ.0, Some(v.as_ptr() as *const _), (v.len() * 2) as u32) }.ok().map_err(|e| e.to_string())
 }
 
-/// An update puts the program in another folder and takes the old one away: the entry then follows to this one.
+/// The path of `me` that stays the same after an update: rustyfiles keeps every version in a folder of its own and beside them a link,
+/// `current`, to the installed one. None when `me` is not that one, or without the link (a copy of one's own, a portable rustyfiles).
+fn steady(me: &Path) -> Option<PathBuf> {
+    let p = home(me)?.join("current").join(me.file_name()?);
+    same(&p, me).then_some(p)
+}
+
+/// The folder with all versions of the add-on.
+fn home(exe: &Path) -> Option<&Path> {
+    exe.parent()?.parent()
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Whether `me` is the installed version and `other` a different one of the same add-on.
+fn replaces(me: &Path, other: &Path) -> bool {
+    steady(me).is_some() && !same(me, other) && home(me).zip(home(other)).is_some_and(|(a, b)| same(a, b))
+}
+
+/// Whether this program is the installed version and the running `other` one that an update has left behind.
+pub fn is_update_of(other: &Path) -> bool {
+    std::env::current_exe().is_ok_and(|me| replaces(&me, other))
+}
+
+/// Whether the entry `e` should lead to `me` instead: an update takes the old version away, or leaves it there when it runs.
+fn better(e: &Path, me: &Path) -> bool {
+    !e.is_file() || replaces(me, e) || steady(me).is_some_and(|p| same(e, me) && e != p)
+}
+
 pub fn follow() {
-    if entry().is_some_and(|e| !e.is_file()) {
+    if entry().is_some_and(|e| std::env::current_exe().is_ok_and(|me| better(&e, &me))) {
         if let Err(e) = set(true) {
             crate::log(&format!("start with Windows: {e}"));
         }
@@ -57,6 +88,34 @@ pub fn follow() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_installed_version_takes_the_place_of_an_older_one() {
+        let d = std::env::temp_dir().join(format!("rustygroups-versions-{}", std::process::id()));
+        let exe = |v: &str| d.join("rustygroups").join(v).join("rustygroups.exe");
+        for v in ["0.1.0", "0.2.0"] {
+            std::fs::create_dir_all(exe(v).parent().unwrap()).unwrap();
+            std::fs::write(exe(v), v).unwrap();
+        }
+        let (old, new, current) = (exe("0.1.0"), exe("0.2.0"), exe("current"));
+        // no link: only an entry that leads nowhere is changed
+        assert_eq!(steady(&new), None);
+        assert!(!better(&old, &new) && better(&exe("0.0.9"), &new));
+        let link = current.parent().unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(new.parent().unwrap()).output().unwrap();
+        assert!(made.status.success());
+        assert_eq!(steady(&new), Some(current.clone()));
+        assert!(better(&old, &new) && better(&new, &new) && !better(&current, &new) && !better(&current, &current));
+        assert!(replaces(&new, &old) && replaces(&current, &old) && !replaces(&current, &new));
+        // the old one leaves everything as it is, and so does a copy from elsewhere
+        assert!(!better(&new, &old) && !better(&current, &old) && !replaces(&old, &new));
+        let copy = d.join("copy").join("rustygroups.exe");
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(&copy, "copy").unwrap();
+        assert!(!better(&new, &copy) && !better(&copy, &new) && !replaces(&copy, &old) && !replaces(&new, &copy));
+        std::fs::remove_dir(link).unwrap();
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn the_entry_is_made_followed_and_taken_away() {

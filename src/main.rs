@@ -25,13 +25,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use windows::core::{w, PCWSTR};
+use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::*;
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Controls::{EM_LIMITTEXT, EM_SETSEL, WM_MOUSELEAVE};
 use windows::Win32::UI::HiDpi::*;
@@ -1298,6 +1298,21 @@ fn main() {
     }
 }
 
+/// An update leaves the version that runs. Opened again, the new one ends it and takes its place; true when that is done.
+unsafe fn replace_old(class_name: PCWSTR) -> bool {
+    let Ok(h) = FindWindowW(class_name, None) else { return false };
+    let mut pid = 0;
+    GetWindowThreadProcessId(h, Some(&mut pid));
+    let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, false, pid) else { return false };
+    let (mut buf, mut len) = ([0u16; 1024], 1024);
+    let old = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok()
+        && autostart::is_update_of(std::path::Path::new(&String::from_utf16_lossy(&buf[..len as usize])));
+    // it saves and shows its files again before it ends
+    let ended = old && PostMessageW(h, WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() && WaitForSingleObject(p, 10_000) == WAIT_OBJECT_0;
+    let _ = CloseHandle(p);
+    ended
+}
+
 fn run() -> Result<(), String> {
     let err = |e: windows::core::Error| e.to_string();
     let leave = std::env::args().any(|a| a == "--quit" || a == "--uninstall");
@@ -1311,7 +1326,11 @@ fn run() -> Result<(), String> {
     }
     unsafe {
         let _mutex = CreateMutexW(None, false, mutex_name).map_err(err)?;
-        let running = GetLastError() == ERROR_ALREADY_EXISTS;
+        let mut running = GetLastError() == ERROR_ALREADY_EXISTS;
+        if !leave {
+            autostart::follow();
+            running = running && !replace_old(class_name);
+        }
         if running || leave {
             if let Ok(h) = FindWindowW(class_name, None) {
                 let _ = PostMessageW(h, if leave { WM_CLOSE } else { WM_AGAIN }, WPARAM(0), LPARAM(0));
@@ -1340,7 +1359,6 @@ fn run() -> Result<(), String> {
         // all of them, before the first window saves: a start that is broken off loses none
         STORE.with(|s| *s.borrow_mut() = Store { dir, zones: zones.iter().map(|z| (0, z.clone())).collect() });
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        autostart::follow();
         OleInitialize(None).map_err(err)?;
         paint::start();
 
