@@ -3,17 +3,17 @@ use super::*;
 use windows::Win32::UI::Controls::{Dialogs::*, DRAWITEMSTRUCT};
 
 const LABELS: [&str; 11] = [
-    "Background",
-    "Item labels",
-    "Title bar",
-    "Title text",
-    "Border",
-    "Dividers",
-    "Hover",
-    "Selection",
-    "Drag and drop",
-    "Scrollbar",
-    "Text shadow",
+    "background",
+    "item_labels",
+    "title_bar",
+    "title_text",
+    "border",
+    "dividers",
+    "hover",
+    "selection",
+    "drag_drop",
+    "scrollbar",
+    "text_shadow",
 ];
 const HEX: u16 = 100;
 const PICK: u16 = 200;
@@ -42,7 +42,7 @@ fn parse_color(text: &str) -> Result<Option<u32>, &'static str> {
     }
     let hex = text.strip_prefix('#').unwrap_or(text);
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Use six hex digits, for example #122134.");
+        return Err(lang::x("hex_error"));
     }
     Ok(u32::from_str_radix(hex, 16).ok())
 }
@@ -52,7 +52,7 @@ fn parse_color(text: &str) -> Result<Option<u32>, &'static str> {
 fn template(require_name: bool) -> Vec<u32> {
     let flags = WS_POPUP.0 | WS_CAPTION.0 | WS_SYSMENU.0 | DS_CENTER as u32 | DS_SETFONT as u32;
     let mut words = vec![flags as u16, (flags >> 16) as u16, 0, 0, 0, 0, 0, 292, 282, 0, 0];
-    words.extend(wide(if require_name { "Save as theme" } else { "Edit colors" }));
+    words.extend(wide(if require_name { lang::x("save_theme_title") } else { lang::x("edit_colors_title") }));
     words.push(9);
     words.extend(wide("Segoe UI"));
     let mut add = |class: u16, id: u16, style: u32, x: u16, y: u16, w: u16, h: u16, title: &str| {
@@ -67,18 +67,18 @@ fn template(require_name: bool) -> Vec<u32> {
     };
     let field = WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32;
     let tab = WS_TABSTOP.0;
-    add(STATIC, 0xffff, 0, 11, 9, 272, 11, "Enter #RRGGBB or pick a color. Clear a field to use its default.");
+    add(STATIC, 0xffff, 0, 11, 9, 272, 11, lang::x("color_hint"));
     for (i, label) in LABELS.iter().enumerate() {
         let i = i as u16;
         let (x, y) = (11 + (i % 2) * 141, 26 + (i / 2) * 30);
-        add(STATIC, 0xffff, 0, x, y, 128, 10, label);
+        add(STATIC, 0xffff, 0, x, y, 128, 10, lang::x(label));
         add(STATIC, CHIP + i, OWNER_DRAW, x, y + 11, 17, 14, "");
         add(EDIT, HEX + i, field, x + 21, y + 11, 62, 14, "");
-        add(BUTTON, PICK + i, tab, x + 87, y + 10, 41, 16, "Pick…");
+        add(BUTTON, PICK + i, tab, x + 87, y + 10, 41, 16, lang::x("pick"));
     }
-    add(STATIC, 0xffff, 0, 152, 176, 128, 10, "Background opacity (%)");
+    add(STATIC, 0xffff, 0, 152, 176, 128, 10, lang::x("background_opacity"));
     add(EDIT, OPACITY, field | ES_NUMBER as u32, 152, 187, 62, 14, "");
-    add(STATIC, 0xffff, 0, 11, 210, 270, 10, if require_name { "Theme name" } else { "Theme name (optional)" });
+    add(STATIC, 0xffff, 0, 11, 210, 270, 10, if require_name { lang::x("theme_name") } else { lang::x("theme_name_optional") });
     add(EDIT, NAME, field, 11, 221, 269, 15, "");
     add(
         STATIC,
@@ -88,10 +88,10 @@ fn template(require_name: bool) -> Vec<u32> {
         239,
         270,
         11,
-        if require_name { "Saves a reusable copy and applies it to this zone." } else { "Leave blank to change only this zone." },
+        if require_name { lang::x("save_hint") } else { lang::x("blank_hint") },
     );
-    add(BUTTON, 1, tab | BS_DEFPUSHBUTTON as u32, 139, 256, 75, 17, if require_name { "Save and apply" } else { "Apply" });
-    add(BUTTON, 2, tab, 219, 256, 61, 17, "Cancel");
+    add(BUTTON, 1, tab | BS_DEFPUSHBUTTON as u32, 139, 256, 75, 17, if require_name { lang::x("save_apply") } else { lang::x("apply") });
+    add(BUTTON, 2, tab, 219, 256, 61, 17, lang::x("cancel"));
     if words.len() % 2 != 0 {
         words.push(0);
     }
@@ -112,13 +112,13 @@ unsafe fn collect(h: HWND, draft: &Draft) -> Result<Saved, String> {
     let mut value = draft.value.clone();
     let original = value.colors.displayed();
     for (i, slot) in value.colors.slots().into_iter().enumerate() {
-        let color = parse_color(&read_field(h, HEX + i as u16)).map_err(|e| format!("{}\n{e}", LABELS[i]))?;
+        let color = parse_color(&read_field(h, HEX + i as u16)).map_err(|e| format!("{}\n{e}", lang::x(LABELS[i])))?;
         // Preserve inheritance (including Mica/Glass) for untouched fields.
         if color != Some(original[i]) {
             *slot = color;
         }
     }
-    value.opacity = read_field(h, OPACITY).parse::<u8>().ok().filter(|n| *n <= 100).ok_or("Opacity must be between 0 and 100.")?;
+    value.opacity = read_field(h, OPACITY).parse::<u8>().ok().filter(|n| *n <= 100).ok_or(lang::x("opacity_error"))?;
     value.name = read_field(h, NAME);
     if draft.require_name || !value.name.is_empty() {
         validate_name(&value.name)?;
@@ -141,7 +141,7 @@ unsafe fn pick(h: HWND, i: u16, state: *mut Draft) {
         (*state).custom = custom;
         set(h, HEX + i, &format!("#{:06X}", rgb(dialog.rgbResult.0)));
     } else if CommDlgExtendedError().0 != 0 {
-        message(h, "Windows could not open the color picker.", MB_OK | MB_ICONERROR);
+        message(h, lang::x("picker_error"), MB_OK | MB_ICONERROR);
     }
 }
 
@@ -194,7 +194,7 @@ unsafe extern "system" fn dialog_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                         && !save(&dir(), value.clone(), |old| {
                             message(
                                 h,
-                                &format!("Replace your saved theme “{old}”? Other zones keep their current colors."),
+                                &lang::x("replace_theme_ask").replace("{name}", old),
                                 MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
                             ) == IDYES
                         })?
@@ -231,7 +231,7 @@ pub(super) fn edit(hwnd: HWND, value: Saved, require_name: bool) -> Option<Saved
         DialogBoxIndirectParamW(instance, form.as_ptr().cast(), hwnd, Some(dialog_proc), LPARAM(std::ptr::addr_of_mut!(draft) as isize))
     };
     if result == -1 {
-        fail("Windows could not open the theme editor.");
+        fail(lang::x("editor_error"));
     }
     (result == 1).then_some(draft.value)
 }

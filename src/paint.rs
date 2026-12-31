@@ -485,13 +485,13 @@ unsafe fn words(w: i32, h: i32, bits: *const u8, s: &Scene, native: bool) {
         for i in 0..l.cols() {
             let cols = l.details(i);
             let labels = if cols[1].w < l.px(70) || cols[2].w < l.px(140) {
-                ["Name", "Size", "Modified"]
+                ["by_name", "by_size", "modified"]
             } else {
-                ["Name", "File Size", "Last Modified Date"]
+                ["by_name", "by_size", "by_modified"]
             };
             for (r, label) in cols.into_iter().zip(labels) {
                 let size = (r.h as f32 * 0.72).min(l.with_text(0, 14) as f32);
-                text_aligned(g, &header, label, Rect { x: r.x + 2, w: (r.w - 4).max(1), ..r }, size, true, align, false, content);
+                text_aligned(g, &header, crate::lang::x(label), Rect { x: r.x + 2, w: (r.w - 4).max(1), ..r }, size, true, align, false, content);
             }
         }
     }

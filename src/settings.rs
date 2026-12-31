@@ -1,12 +1,12 @@
 //! Native per-window controls. Nothing is drawn over the zone name.
 use super::*;
 use options::{Sort, View};
-const DESKTOP_ICONS: [(usize, &str, &str, &str); 5] = [
-    (70, desktop::SYSTEM[0], "This PC", "Acest PC"),
-    (71, desktop::SYSTEM[1], "User's Files", "Fișierele utilizatorului"),
-    (72, desktop::SYSTEM[2], "Network", "Rețea"),
-    (36, desktop::BIN, "Recycle Bin", "Coș de reciclare"),
-    (73, desktop::SYSTEM[4], "Control Panel", "Panou de control"),
+const DESKTOP_ICONS: [(usize, &str, &str); 5] = [
+    (70, desktop::SYSTEM[0], "this_pc"),
+    (71, desktop::SYSTEM[1], "user_files"),
+    (72, desktop::SYSTEM[2], "network"),
+    (36, desktop::BIN, "recycle_bin"),
+    (73, desktop::SYSTEM[4], "control_panel"),
 ];
 
 fn shows_icon(zone: &Zone, path: &str) -> bool {
@@ -34,7 +34,7 @@ pub(super) fn submenu(m: HMENU, name: &str, fill: impl FnOnce(HMENU)) {
 }
 fn numbers(m: HMENU, name: &str, base: usize, values: &[i32], value: Option<i32>) {
     submenu(m, name, |s| {
-        check(s, base, "Default", value.is_none());
+        check(s, base, lang::x("default"), value.is_none());
         for (i, n) in values.iter().enumerate() {
             check(s, base + i + 1, &format!("{n} px"), value == Some(*n))
         }
@@ -42,105 +42,105 @@ fn numbers(m: HMENU, name: &str, base: usize, values: &[i32], value: Option<i32>
 }
 pub fn append(m: HMENU, z: &Zone, library: &themes::Library) {
     let o = &z.options;
-    check(m, 20, lang::tr("Lock zone", "Blochează zona"), o.locked);
-    submenu(m, "Settings", |s| {
-        submenu(s, lang::tr("Snap to", "Aliniere la"), |p| {
-            check(p, 60, lang::tr("Taskbar", "Bara de activități"), !o.no_snap_taskbar);
-            check(p, 61, lang::tr("Screen edges", "Marginile ecranului"), !o.no_snap_screen);
-            check(p, 62, lang::tr("Other zones", "Alte zone"), !o.no_snap_groups);
+    check(m, 20, lang::x("lock"), o.locked);
+    submenu(m, lang::x("settings"), |s| {
+        submenu(s, lang::x("snap"), |p| {
+            check(p, 60, lang::x("taskbar"), !o.no_snap_taskbar);
+            check(p, 61, lang::x("screen_edges"), !o.no_snap_screen);
+            check(p, 62, lang::x("other_zones"), !o.no_snap_groups);
         });
-        submenu(s, "Title bar", |p| {
-            check(p, 21, "Top", !o.bottom);
-            check(p, 22, "Bottom", o.bottom);
-            check(p, 23, "Center title", o.centered);
-            numbers(p, "Title size", 1100, FONT_SIZES, o.title_size);
+        submenu(s, lang::x("title_bar"), |p| {
+            check(p, 21, lang::x("top"), !o.bottom);
+            check(p, 22, lang::x("bottom"), o.bottom);
+            check(p, 23, lang::x("center_title"), o.centered);
+            numbers(p, lang::x("title_size"), 1100, FONT_SIZES, o.title_size);
         });
-        submenu(s, lang::tr("Collapse direction", "Direcție restrângere"), |p| {
-            check(p, 64, lang::tr("Auto", "Automat"), o.collapse_down.is_none());
-            check(p, 65, lang::tr("Up", "În sus"), o.collapse_down == Some(false));
-            check(p, 66, lang::tr("Down", "În jos"), o.collapse_down == Some(true));
+        submenu(s, lang::x("collapse"), |p| {
+            check(p, 64, lang::x("auto"), o.collapse_down.is_none());
+            check(p, 65, lang::x("up"), o.collapse_down == Some(false));
+            check(p, 66, lang::x("down"), o.collapse_down == Some(true));
         });
         entry(s, MF_SEPARATOR, 0, "");
-        submenu(s, "View", |p| {
-            check(p, 24, "Icons", o.view == View::Icons);
-            check(p, 25, "List", o.view == View::List);
-            check(p, 26, "Details", o.view == View::Details);
+        submenu(s, lang::x("view"), |p| {
+            check(p, 24, lang::x("icons"), o.view == View::Icons);
+            check(p, 25, lang::x("list"), o.view == View::List);
+            check(p, 26, lang::x("details"), o.view == View::Details);
             entry(p, MF_SEPARATOR, 0, "");
             if o.view != View::Icons {
                 let auto = if o.view == View::List { o.list_width.is_none() } else { o.manual_details.is_none() };
-                check(p, 63, "Auto-fit columns", auto);
-                check(p, 67, lang::tr("Alternating rows", "Rânduri alternante"), o.alternating_rows);
+                check(p, 63, lang::x("auto_fit"), auto);
+                check(p, 67, lang::x("alternating"), o.alternating_rows);
             }
             if o.view == View::Icons {
-                check(p, 34, "Manual layout", o.grid);
+                check(p, 34, lang::x("manual_layout"), o.grid);
                 if o.grid {
-                    entry(p, MF_STRING, 35, "Reset positions");
+                    entry(p, MF_STRING, 35, lang::x("reset_positions"));
                 }
             }
             if o.view == View::Details {
-                submenu(p, "Column header", |p| {
-                    for (i, label) in ["Center", "Left", "Right"].iter().enumerate() {
+                submenu(p, lang::x("column_header"), |p| {
+                    for (i, label) in [lang::x("center"), lang::x("left"), lang::x("right")].iter().enumerate() {
                         check(p, 50 + i, label, o.align.unwrap_or(0) == i as i32);
                     }
                     entry(p, MF_SEPARATOR, 0, "");
                     for (i, n) in [20, 24, 28, 32, 40].iter().enumerate() {
-                        check(p, 53 + i, &format!("{n} px high"), o.column_height.unwrap_or(20) == *n);
+                        check(p, 53 + i, &lang::x("px_high").replace("{n}", &n.to_string()), o.column_height.unwrap_or(20) == *n);
                     }
                 });
             }
         });
-        submenu(s, lang::tr("Desktop icons", "Pictograme desktop"), |p| {
-            for (id, path, en, ro) in DESKTOP_ICONS {
-                check(p, id, lang::tr(en, ro), shows_icon(z, path));
+        submenu(s, lang::x("desktop_icons"), |p| {
+            for (id, path, key) in DESKTOP_ICONS {
+                check(p, id, lang::x(key), shows_icon(z, path));
             }
         });
         if z.folder.is_some() {
-            submenu(s, "Sort by", |p| {
+            submenu(s, lang::x("sort"), |p| {
                 for (i, (mode, name)) in [
-                    (Sort::Name, "Name"),
-                    (Sort::Type, "Type"),
-                    (Sort::Created, "Date created"),
-                    (Sort::Modified, "Date modified"),
-                    (Sort::Manual, "Manual"),
+                    (Sort::Name, lang::x("by_name")),
+                    (Sort::Type, lang::x("by_type")),
+                    (Sort::Created, lang::x("by_created")),
+                    (Sort::Modified, lang::x("by_modified")),
+                    (Sort::Manual, lang::x("by_manual")),
                 ]
                 .iter()
                 .enumerate()
                 {
                     check(p, 27 + i, name, *mode == o.sort);
                 }
-                check(p, 33, "Size", o.sort == Sort::Size);
+                check(p, 33, lang::x("by_size"), o.sort == Sort::Size);
                 if o.sort != Sort::Manual {
-                    check(p, 32, "Descending", o.descending);
+                    check(p, 32, lang::x("descending"), o.descending);
                 }
             });
         }
         entry(s, MF_SEPARATOR, 0, "");
-        submenu(s, "Icons && text", |s| {
-            numbers(s, "Icon size", 1000, ICONS, o.icon);
-            numbers(s, "Spacing", 1020, GAPS, o.gap);
-            numbers(s, lang::tr("Padding (all zones)", "Margini (toate zonele)"), PADDING_MENU, PADDING, config::vertical_padding());
-            check(s, 38, lang::tr("Desktop labels", "Etichete desktop"), o.desktop_labels);
-            submenu(s, "Font", |p| {
-                check(p, 1060, "Follow RustyFiles", o.font.is_none());
+        submenu(s, lang::x("icons_text"), |s| {
+            numbers(s, lang::x("icon_size"), 1000, ICONS, o.icon);
+            numbers(s, lang::x("spacing"), 1020, GAPS, o.gap);
+            numbers(s, lang::x("padding"), PADDING_MENU, PADDING, config::vertical_padding());
+            check(s, 38, lang::x("desktop_labels"), o.desktop_labels);
+            submenu(s, lang::x("font"), |p| {
+                check(p, 1060, lang::x("follow"), o.font.is_none());
                 for (i, f) in FONTS.iter().enumerate() {
                     check(p, 1061 + i, f, o.font.as_deref() == Some(*f));
                 }
             });
-            numbers(s, "Label size", 1080, FONT_SIZES, o.font_size);
+            numbers(s, lang::x("label_size"), 1080, FONT_SIZES, o.font_size);
         });
-        check(s, 37, lang::tr("Rounded corners", "Colțuri rotunjite"), !o.square_corners);
+        check(s, 37, lang::x("rounded"), !o.square_corners);
         themes::append(s, z, library);
-        submenu(s, lang::tr("Opacity", "Opacitate"), |p| {
+        submenu(s, &t().opacity, |p| {
             for n in (0..=100).step_by(10) {
                 check(p, 1200 + n, &format!("{n}%"), z.opacity as usize == n)
             }
         });
     });
-    submenu(m, "Layouts", |s| {
-        entry(s, MF_STRING, 40, "Back up");
-        entry(s, MF_STRING, 41, "Restore…");
-        entry(s, MF_STRING, 42, "Import from Portals…");
-        entry(s, MF_STRING, 43, "Open backups");
+    submenu(m, lang::x("layouts"), |s| {
+        entry(s, MF_STRING, 40, lang::x("back_up"));
+        entry(s, MF_STRING, 41, lang::x("restore"));
+        entry(s, MF_STRING, 42, lang::x("import"));
+        entry(s, MF_STRING, 43, lang::x("open_backups"));
     });
 }
 fn number(id: usize, start: usize, list: &[i32]) -> Option<i32> {
@@ -224,7 +224,7 @@ pub fn handle(hwnd: HWND, id: usize) -> bool {
         if id == 31 && a.cfg.options.order.is_empty() {
             a.cfg.options.order = a.items.iter().map(|i| i.path.clone()).collect();
         }
-        if let Some((_, path, _, _)) = icon {
+        if let Some((_, path, _)) = icon {
             let shown = shows_icon(&a.cfg, path);
             if a.cfg.folder.is_some() {
                 a.cfg.options.set_icon(path, !shown);
@@ -263,7 +263,7 @@ fn pick_backup(hwnd: HWND, dir: &Path) -> Option<PathBuf> {
     unsafe {
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
         d.SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_DONTADDTORECENT).ok()?;
-        d.SetTitle(w!("Restore RustyGroups layout")).ok()?;
+        d.SetTitle(PCWSTR(wide(lang::x("restore_title")).as_ptr())).ok()?;
         let f = wide(dir);
         if let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(f.as_ptr()), None) {
             let _ = d.SetFolder(&folder);
@@ -279,7 +279,7 @@ pub(super) fn message(hwnd: HWND, s: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBO
     unsafe { MessageBoxW(hwnd, PCWSTR(wide(s).as_ptr()), w!("RustyGroups"), style) }
 }
 fn layout_menu(hwnd: HWND, id: usize) -> Result<(), String> {
-    let dir = config::dir().ok_or("Missing settings directory")?;
+    let dir = config::dir().ok_or_else(|| t().no_appdata.clone())?;
     let backup_dir = dir.join("Backups");
     if id == 43 {
         std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
@@ -289,7 +289,7 @@ fn layout_menu(hwnd: HWND, id: usize) -> Result<(), String> {
     let current = || STORE.with(|s| s.borrow().zones.iter().map(|(_, z)| z.clone()).collect::<Vec<_>>());
     if id == 40 {
         let path = layouts::backup(&dir, &current())?;
-        message(hwnd, &format!("Layout saved to\n{}", path.display()), MB_OK | MB_ICONINFORMATION);
+        message(hwnd, &format!("{}\n{}", lang::x("layout_saved"), path.display()), MB_OK | MB_ICONINFORMATION);
         return Ok(());
     }
     let zones = if id == 42 {
@@ -298,10 +298,7 @@ fn layout_menu(hwnd: HWND, id: usize) -> Result<(), String> {
         let Some(file) = pick_backup(hwnd, &backup_dir) else { return Ok(()) };
         layouts::restore(&file)?
     };
-    let question = format!(
-        "Replace the current layout with {} zones?\n\nA backup will be saved first. Portals and your files will be left alone.",
-        zones.len()
-    );
+    let question = lang::x("replace_layout").replace("{count}", &zones.len().to_string());
     if message(hwnd, &question, MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }

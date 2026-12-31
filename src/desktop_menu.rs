@@ -13,6 +13,9 @@ const VERB: &str = r"Software\RustyGroups.UnitTest.DesktopVerb";
 /// Only the active installed add-on can register. Starting a build or a preview
 /// beside it must never point Explorer at the development copy.
 fn installed(exe: &Path) -> bool {
+    if crate::autostart::steady(exe).is_some() {
+        return true;
+    }
     let Some(version) = exe.parent() else { return false };
     let Some(addon) = version.parent() else { return false };
     if !addon.ends_with("rustygroups") || !exe.is_file() {
@@ -42,10 +45,12 @@ fn put(key: &str, name: &str, value: &str) -> windows::core::Result<()> {
 }
 
 fn register(exe: &Path) -> windows::core::Result<()> {
-    let program = format!("\"{}\"", exe.display());
+    // through the link that stays right after an update
+    let steady = crate::autostart::steady(exe);
+    let program = format!("\"{}\"", steady.as_deref().unwrap_or(exe).display());
     put(&format!(r"{VERB}\command"), "", &format!("{program} --new-zone"))?;
     put(VERB, "Icon", &format!("{program},0"))?;
-    put(VERB, "", lang::tr("RustyGroups - New zone", "RustyGroups - Zonă nouă"))
+    put(VERB, "", lang::x("desktop_new_zone"))
 }
 
 fn remove() -> windows::core::Result<()> {
@@ -115,9 +120,18 @@ mod tests {
             assert!(installed(&exe));
             register(&exe).unwrap();
             assert_eq!(value(&key).unwrap(), format!("\"{}\" --new-zone", exe.display()));
-            assert_eq!(value(VERB).unwrap(), lang::tr("RustyGroups - New zone", "RustyGroups - Zonă nouă"));
+            assert_eq!(value(VERB).unwrap(), lang::x("desktop_new_zone"));
             previous = Some(exe);
         }
+        // with the link that rustyfiles keeps to the installed version
+        let (link, last) = (addon.join("current"), previous.unwrap());
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(last.parent().unwrap()).output().unwrap();
+        assert!(made.status.success());
+        let steady = link.join("rustygroups.exe");
+        assert!(installed(&steady) && installed(&last) && !installed(&addon.join("1").join("rustygroups.exe")));
+        register(&last).unwrap();
+        assert_eq!(value(&key).unwrap(), format!("\"{}\" --new-zone", steady.display()));
+        std::fs::remove_dir(link).unwrap();
         remove().unwrap();
         remove().unwrap();
         assert!(value(VERB).is_none() && value(&key).is_none());

@@ -2,6 +2,7 @@
 //! Load packs once at startup so even a dialog on a worker thread can borrow the active strings.
 
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -12,7 +13,6 @@ pub struct Texts {
     pub name: String,
     pub zone: String,
     pub empty: String,
-    pub remove: String,
     pub add: String,
     pub rename: String,
     pub opacity: String,
@@ -32,6 +32,9 @@ pub struct Texts {
     pub no_consent: String,
     pub folder_error: String,
     pub no_appdata: String,
+    /// The others, read with [`x`]. A user's file from before one was added has it in English.
+    #[serde(flatten)]
+    more: HashMap<String, String>,
 }
 
 impl Texts {
@@ -109,13 +112,11 @@ pub fn t() -> &'static Texts {
     &languages()[ACTIVE.load(Ordering::Relaxed)].text
 }
 
-/// A text that is not in the language files yet: Romanian, else English.
-pub fn tr(en: &'static str, ro: &'static str) -> &'static str {
-    if languages()[ACTIVE.load(Ordering::Relaxed)].code == "ro" {
-        ro
-    } else {
-        en
-    }
+/// The text of `key`: one that a language file does not have is in English.
+pub fn x(key: &'static str) -> &'static str {
+    static ENGLISH: OnceLock<Texts> = OnceLock::new();
+    let english = || ENGLISH.get_or_init(|| parse(include_str!("../languages/en.json")).expect("invalid built-in translation"));
+    t().more.get(key).or_else(|| english().more.get(key)).map_or(key, String::as_str)
 }
 
 pub fn choice() -> Option<&'static str> {
@@ -213,6 +214,36 @@ mod tests {
             keys.dedup();
             assert_eq!(keys.len(), menu.len(), "{}", l.code);
         }
+    }
+
+    #[test]
+    fn every_text_is_in_every_language_and_an_older_pack_stays_valid() {
+        let all = load(None);
+        let keys = |t: &Texts| t.more.keys().cloned().collect::<std::collections::BTreeSet<_>>();
+        let holes = |s: &str| s.matches('{').count();
+        for l in &all {
+            assert_eq!(keys(&l.text), keys(&all[0].text), "{}", l.code);
+            for (k, v) in &l.text.more {
+                assert_eq!(holes(v), holes(&all[0].text.more[k]), "{} {k}", l.code);
+            }
+        }
+        let sources = [
+            include_str!("main.rs"),
+            include_str!("settings.rs"),
+            include_str!("themes.rs"),
+            include_str!("themes/editor.rs"),
+            include_str!("shortcuts.rs"),
+            include_str!("desktop_menu.rs"),
+        ];
+        for key in sources.iter().flat_map(|s| s.split("lang::x(\"").skip(1)).map(|s| s.split('"').next().unwrap()) {
+            assert!(all[0].text.more.contains_key(key), "{key}");
+        }
+        // one of 0.11: only the first texts
+        let mut old: serde_json::Map<String, serde_json::Value> = serde_json::from_str(include_str!("../languages/ro.json")).unwrap();
+        old.retain(|k, _| !all[0].text.more.contains_key(k));
+        old.insert("remove".into(), "Scoate din zonă".into());
+        assert!(parse(&serde_json::to_string(&old).unwrap()).is_some());
+        assert_eq!((x("lock"), x("no such text")), ("Lock zone", "no such text"));
     }
 
     #[test]

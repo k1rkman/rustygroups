@@ -48,7 +48,7 @@ fn write(exe: &Path) -> Result<(), String> {
 
 /// The path of `me` that stays the same after an update: rustyfiles keeps every version in a folder of its own and beside them a link,
 /// `current`, to the installed one. None when `me` is not that one, or without the link (a copy of one's own, a portable rustyfiles).
-fn steady(me: &Path) -> Option<PathBuf> {
+pub fn steady(me: &Path) -> Option<PathBuf> {
     let p = home(me)?.join("current").join(me.file_name()?);
     same(&p, me).then_some(p)
 }

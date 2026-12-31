@@ -157,10 +157,10 @@ fn name_key(name: &str) -> String {
 fn validate_name(name: &str) -> Result<(), String> {
     let key = name_key(name);
     if key.is_empty() || name.encode_utf16().count() > 60 || name.chars().any(char::is_control) {
-        return Err("Enter a theme name of 1 to 60 characters.".into());
+        return Err(lang::x("theme_name_length").into());
     }
     if PRESETS.iter().any(|(s, _)| name_key(s) == key) || matches!(key.as_str(), "follow rustyfiles" | "default" | "custom") {
-        return Err("That name belongs to a built-in theme. Choose a new name for your copy.".into());
+        return Err(lang::x("theme_name_taken").into());
     }
     Ok(())
 }
@@ -191,7 +191,7 @@ pub(super) fn library() -> Library {
 
 fn write_library(dir: &Path, mut list: Vec<Saved>) -> Result<(), String> {
     if list.len() > LIMIT {
-        return Err("Your theme library is full. Remove a saved theme first.".into());
+        return Err(lang::x("theme_library_full").into());
     }
     list.sort_by_cached_key(|s| name_key(&s.name));
     let bytes = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
@@ -220,15 +220,15 @@ fn save(dir: &Path, mut theme: Saved, confirm: impl FnOnce(&str) -> bool) -> Res
 
 fn remove(dir: &Path, selected: &Saved) -> Result<(), String> {
     let mut list = read(dir)?;
-    let i = list.iter().position(|s| s == selected).ok_or("The theme has changed. Reopen the menu.")?;
+    let i = list.iter().position(|s| s == selected).ok_or(lang::x("theme_changed"))?;
     list.remove(i);
     write_library(dir, list)
 }
 
 pub(super) fn append(menu: HMENU, zone: &Zone, library: &Library) {
     let current = zone.options.colors;
-    submenu(menu, lang::tr("Themes", "Teme"), |m| {
-        check(m, FOLLOW, "Follow RustyFiles", current == Colors::default());
+    submenu(menu, lang::x("themes"), |m| {
+        check(m, FOLLOW, lang::x("follow"), current == Colors::default());
         entry(m, MF_SEPARATOR, 0, "");
         for (i, (name, colors)) in PRESETS.iter().enumerate() {
             if *name == "Linen" {
@@ -239,20 +239,20 @@ pub(super) fn append(menu: HMENU, zone: &Zone, library: &Library) {
         entry(m, MF_SEPARATOR, 0, "");
         if let Ok(list) = library {
             if !list.is_empty() {
-                submenu(m, "My themes", |p| {
+                submenu(m, lang::x("my_themes"), |p| {
                     for (i, s) in list.iter().enumerate() {
                         check(p, APPLY + i, &s.name.replace('&', "&&"), current == s.colors && zone.opacity == s.opacity);
                     }
                 });
             }
         } else {
-            entry(m, MF_GRAYED, 0, "Themes unavailable");
+            entry(m, MF_GRAYED, 0, lang::x("themes_unavailable"));
         }
-        entry(m, MF_STRING, CUSTOM, "Edit colors…");
-        entry(m, MF_STRING, SAVE_AS, "Save as…");
+        entry(m, MF_STRING, CUSTOM, lang::x("edit_colors"));
+        entry(m, MF_STRING, SAVE_AS, lang::x("save_as"));
         if let Ok(list) = library {
             if !list.is_empty() {
-                submenu(m, "Delete theme", |p| {
+                submenu(m, lang::x("delete_theme"), |p| {
                     for (i, s) in list.iter().enumerate() {
                         entry(p, MF_STRING, DELETE + i, &s.name.replace('&', "&&"));
                     }
@@ -279,7 +279,7 @@ pub(super) fn handle(hwnd: HWND, id: usize, library: &Library) -> bool {
     } else if let Some(s) = selected(DELETE) {
         if message(
             hwnd,
-            &format!("Delete “{}” from My themes? Zones using it will keep their colors.", s.name),
+            &lang::x("delete_theme_ask").replace("{name}", &s.name),
             MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
         ) == IDYES
         {

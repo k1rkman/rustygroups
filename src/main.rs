@@ -199,6 +199,10 @@ fn write(s: &Store) {
 }
 
 pub fn log(s: &str) {
+    // (the tests would write into the user's own)
+    if cfg!(test) {
+        return eprintln!("{s}");
+    }
     use std::io::Write;
     if let Some(d) = config::dir() {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("rustygroups.log")) {
@@ -790,28 +794,23 @@ fn group_menu(hwnd: HWND) {
                 let _ = AppendMenuW(s, MF_STRING, MENU_ADD + i, PCWSTR(t.as_ptr()));
             }
             let kind = if add.is_empty() { MF_POPUP | MF_GRAYED } else { MF_POPUP };
-            entry(m, kind, s.0 as usize, lang::tr("A&dd from desktop", "A&daugă de pe desktop"));
+            entry(m, kind, s.0 as usize, &text.add);
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         }
         if let Some(zone) = with(hwnd, |a| a.cfg.clone()) {
             settings::append(m, &zone, &library);
         }
         entry(m, MF_STRING, MENU_NAME, &text.rename);
-        entry(m, MF_STRING, MENU_ROLL, if rolled { lang::tr("Expand", "Extinde") } else { lang::tr("Collapse", "Restrânge") });
+        entry(m, mark(rolled), MENU_ROLL, &text.roll);
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(
-            m,
-            MF_STRING,
-            MENU_OPEN,
-            if grouping { lang::tr("Open desktop", "Deschide desktopul") } else { lang::tr("Open folder", "Deschide folderul") },
-        );
-        entry(m, MF_STRING, MENU_CHOOSE, lang::tr("Choose folder…", "Alege folderul…"));
+        entry(m, MF_STRING, MENU_OPEN, &text.open_folder);
+        entry(m, MF_STRING, MENU_CHOOSE, &text.show_folder);
         if !grouping {
-            entry(m, MF_STRING, MENU_GROUP, lang::tr("Use desktop icons", "Pictograme desktop"));
+            entry(m, MF_STRING, MENU_GROUP, &text.group);
         }
         // apart from "roll up": the two were easily taken for each other
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        entry(m, mark(autohide), MENU_HIDE, lang::tr("Auto-&hide", "&Ascundere automată"));
+        entry(m, mark(autohide), MENU_HIDE, &text.hide);
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         entry(m, MF_STRING, MENU_NEW, &text.new_zone);
         let last = if windows().len() < 2 { MF_GRAYED } else { MF_STRING };
@@ -924,7 +923,7 @@ fn desktop_group(at: POINT) {
 fn new_group(work: Rect, s: f32) {
     let taken: Vec<Rect> = ZONES.with(|z| z.borrow().iter().map(|a| a.cfg.rect()).collect());
     if taken.len() >= layouts::MAX_GROUPS {
-        fail(lang::tr("The layout already has the maximum number of zones.", "Ai atins numărul maxim de zone."));
+        fail(lang::x("max_zones"));
         return;
     }
     let px = |v: i32| (v as f32 * s) as i32;

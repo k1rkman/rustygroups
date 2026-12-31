@@ -123,7 +123,9 @@ fn operate(hwnd: HWND, paths: &[PathBuf], action: impl FnOnce() -> windows::core
         a.draw(hwnd);
     });
     result.unwrap_or_else(|e| {
-        if e.code() != windows::core::HRESULT::from_win32(ERROR_CANCELLED.0) {
+        // (the second is the answer No to Windows' own question)
+        let cancelled = [windows::core::HRESULT::from_win32(ERROR_CANCELLED.0), COPYENGINE_E_USER_CANCELLED];
+        if !cancelled.contains(&e.code()) {
             log(&format!("File operation: {e}"));
         }
         false
@@ -239,7 +241,7 @@ pub fn rename_item(hwnd: HWND, old: &Path, name: &str) {
             }
         }
         Err(e) => {
-            settings::message(hwnd, &format!("{}\n{e}", lang::tr("Cannot rename item.", "Redenumirea nu a reușit.")), MB_ICONWARNING);
+            settings::message(hwnd, &format!("{}\n{e}", lang::x("rename_failed")), MB_ICONWARNING);
         }
     }
 }
