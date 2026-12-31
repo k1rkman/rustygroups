@@ -14,10 +14,21 @@ pub struct Member {
     /// It had the "system" attribute before we hid it (a folder with an icon of its own can have it): it gets it back.
     #[serde(default)]
     pub system: bool,
+    /// A virtual icon added in Settings leaves the Windows desktop alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub display_only: bool,
+}
+
+impl Member {
+    pub fn icon(path: PathBuf) -> Self {
+        Self { path, ours: false, system: false, display_only: true }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Zone {
+    #[serde(default)]
+    pub options: crate::options::Options,
     pub title: String,
     /// A folder to show instead of the grouped files.
     #[serde(default)]
@@ -61,7 +72,19 @@ fn opacity() -> u8 {
 }
 
 fn first() -> Zone {
-    Zone { title: new_title(&[]), folder: None, members: Vec::new(), opacity: opacity(), rolled: false, autohide: false, x: 1100, y: 120, w: 380, h: 300 }
+    Zone {
+        options: Default::default(),
+        title: new_title(&[]),
+        folder: None,
+        members: Vec::new(),
+        opacity: opacity(),
+        rolled: false,
+        autohide: false,
+        x: 1100,
+        y: 120,
+        w: 380,
+        h: 300,
+    }
 }
 
 pub fn same(a: &Path, b: &Path) -> bool {
@@ -104,8 +127,24 @@ pub fn fresh(title: String, r: Rect) -> Zone {
     z
 }
 
+// A profile preference shared by open zones and zones created later.
+// Leave it unset for existing layouts and new installations.
+thread_local! {
+    static VERTICAL_PADDING: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn vertical_padding() -> Option<i32> {
+    VERTICAL_PADDING.get()
+}
+
+pub fn set_vertical_padding(value: Option<i32>) {
+    VERTICAL_PADDING.set(value.map(|v| v.clamp(0, 40)));
+}
+
 #[derive(Deserialize)]
 struct File {
+    #[serde(default)]
+    vertical_padding: Option<i32>,
     zones: Vec<Zone>,
     /// Picked in the menu.
     #[serde(default)]
@@ -117,11 +156,16 @@ pub fn load(dir: &Path) -> Result<Vec<Zone>, String> {
     match std::fs::read(dir.join("config.json")) {
         Ok(b) => {
             let f: File = serde_json::from_slice(&b).map_err(|e| format!("config.json: {e}"))?;
+            crate::layouts::validate(&f.zones)?;
+            set_vertical_padding(f.vertical_padding);
             lang::choose(f.language.as_deref());
             lang::apply();
             Ok(if f.zones.is_empty() { vec![first()] } else { f.zones })
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![first()]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            set_vertical_padding(None);
+            Ok(vec![first()])
+        }
         Err(e) => Err(format!("config.json: {e}")),
     }
 }
@@ -130,7 +174,11 @@ pub fn load(dir: &Path) -> Result<Vec<Zone>, String> {
 pub fn save(dir: &Path, zones: &[&Zone]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join("config.json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&serde_json::json!({ "language": lang::choice(), "zones": zones }))?)?;
+    let mut file = serde_json::json!({ "language": lang::choice(), "zones": zones });
+    if let Some(px) = vertical_padding() {
+        file["vertical_padding"] = px.into();
+    }
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&file)?)?;
     std::fs::rename(tmp, dir.join("config.json"))
 }
 
@@ -153,10 +201,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn padding_belongs_to_the_profile_and_is_optional() {
+        let d = std::env::temp_dir().join(format!("rustygroups-padding-{}", std::process::id()));
+        let original = first();
+        set_vertical_padding(Some(8));
+        save(&d, &[&original]).unwrap();
+        set_vertical_padding(None);
+        assert_eq!(load(&d).unwrap(), [original.clone()]);
+        assert_eq!(vertical_padding(), Some(8));
+        set_vertical_padding(None);
+        save(&d, &[&original]).unwrap();
+        let path = d.join("config.json");
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("vertical_padding"));
+        set_vertical_padding(Some(12));
+        load(&d).unwrap();
+        assert_eq!(vertical_padding(), None);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(d).unwrap();
+    }
+
+    #[test]
     fn a_saved_zone_comes_back_and_a_broken_file_is_not_replaced() {
         let d = std::env::temp_dir().join(format!("rustygroups-test-{}", std::process::id()));
-        let members = vec![Member { path: r"C:\d\Joc.lnk".into(), ours: true, system: false }];
-        let c = Zone { title: "Școală".into(), folder: Some(r"C:\x\y".into()), members, opacity: 20, rolled: true, autohide: true, x: -20, y: 5, w: 300, h: 200 };
+        let members = vec![Member { path: r"C:\d\Joc.lnk".into(), ours: true, system: false, display_only: false }];
+        let c = Zone {
+            options: Default::default(),
+            title: "Școală".into(),
+            folder: Some(r"C:\x\y".into()),
+            members,
+            opacity: 20,
+            rolled: true,
+            autohide: true,
+            x: -20,
+            y: 5,
+            w: 300,
+            h: 200,
+        };
         let other = Zone { title: "B".into(), folder: None, ..c.clone() };
         save(&d, &[&c]).unwrap();
         save(&d, &[&c, &other]).unwrap();
@@ -170,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_file_is_grouped_once() {
-        let new = |v: &[&str]| v.iter().map(|p| Member { path: p.into(), ours: false, system: false }).collect::<Vec<_>>();
+        let new = |v: &[&str]| v.iter().map(|p| Member { path: p.into(), ours: false, system: false, display_only: false }).collect::<Vec<_>>();
         let mut m = Vec::new();
         adopt(&mut m, new(&[r"C:\d\A.lnk", r"C:\d\B.lnk"]));
         m[0].ours = true;
@@ -181,7 +261,7 @@ mod tests {
 
     #[test]
     fn an_item_is_put_before_another_or_last() {
-        let mut m: Vec<Member> = ["a", "b", "c", "d"].iter().map(|p| Member { path: p.into(), ours: true, system: false }).collect();
+        let mut m: Vec<Member> = ["a", "b", "c", "d"].iter().map(|p| Member { path: p.into(), ours: true, system: false, display_only: false }).collect();
         let mut put = |p: &str, before: Option<&str>| {
             place(&mut m, Path::new(p), before.map(Path::new));
             m.iter().map(|m| m.path.to_string_lossy().into_owned()).collect::<String>()
@@ -215,11 +295,8 @@ mod tests {
             ],
             zone,
         );
-        let want: Vec<PathBuf> = vec![
-            r"C:\Users\me\Desktop\a.txt".into(),
-            r"C:\Users\me\files\Zone 1\sub\c.txt".into(),
-            r"C:\Users\me\files\Zone 10".into(),
-        ];
+        let want: Vec<PathBuf> =
+            vec![r"C:\Users\me\Desktop\a.txt".into(), r"C:\Users\me\files\Zone 1\sub\c.txt".into(), r"C:\Users\me\files\Zone 10".into()];
         assert_eq!(got, want);
     }
 }

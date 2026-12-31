@@ -1,8 +1,8 @@
 //! Files in and out: the drop target, the drag source, and the move or copy itself.
 
 use crate::items::wide;
-use std::os::windows::ffi::OsStringExt;
 use std::cell::Cell;
+use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,11 +57,19 @@ impl Target {
             let _ = PostMessageW(self.hwnd, self.over, WPARAM(on as usize), LPARAM(0));
         }
     }
-    unsafe fn set(&self, keys: MODIFIERKEYS_FLAGS, effect: *mut DROPEFFECT) -> DROPEFFECT {
-        let e = if self.usable.get() && self.grouping.get() {
+    unsafe fn set(&self, keys: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) -> DROPEFFECT {
+        let e = if local_drag(self.hwnd) {
+            DROPEFFECT_MOVE
+        } else if crate::over_system_icon(self.hwnd, POINT { x: at.x, y: at.y }) {
+            DROPEFFECT_NONE
+        } else if self.usable.get() && self.grouping.get() {
             // (rarely, a source allows no link: what it allows is shown instead, and still nothing is moved)
             [DROPEFFECT_LINK, DROPEFFECT_COPY, DROPEFFECT_MOVE].into_iter().find(|e| (*effect).0 & e.0 != 0).unwrap_or(DROPEFFECT_NONE)
-        } else if self.usable.get() { choose(*effect, keys.0 & MK_CONTROL.0 != 0) } else { DROPEFFECT_NONE };
+        } else if self.usable.get() {
+            choose(*effect, keys.0 & MK_CONTROL.0 != 0)
+        } else {
+            DROPEFFECT_NONE
+        };
         *effect = e;
         e
     }
@@ -69,17 +77,17 @@ impl Target {
 
 #[allow(non_snake_case)]
 impl IDropTarget_Impl for Target_Impl {
-    fn DragEnter(&self, data: Option<&IDataObject>, keys: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+    fn DragEnter(&self, data: Option<&IDataObject>, keys: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         unsafe {
             let ours = self.grouping.get() && OURS.load(Ordering::Relaxed);
             self.usable.set(ours || data.is_some_and(|d| d.QueryGetData(&hdrop()).is_ok()));
-            let e = self.set(keys, effect);
+            let e = self.set(keys, at, effect);
             self.tell(e != DROPEFFECT_NONE);
         }
         Ok(())
     }
-    fn DragOver(&self, keys: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
-        if unsafe { self.set(keys, effect) } != DROPEFFECT_NONE {
+    fn DragOver(&self, keys: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+        if unsafe { self.set(keys, at, effect) } != DROPEFFECT_NONE {
             self.tell(true);
         }
         Ok(())
@@ -88,10 +96,10 @@ impl IDropTarget_Impl for Target_Impl {
         self.tell(false);
         Ok(())
     }
-    fn Drop(&self, data: Option<&IDataObject>, keys: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+    fn Drop(&self, data: Option<&IDataObject>, keys: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         self.tell(false);
         unsafe {
-            let e = self.set(keys, effect);
+            let e = self.set(keys, at, effect);
             let paths = data.map(|d| paths_of(d)).unwrap_or_default();
             if e != DROPEFFECT_NONE && !paths.is_empty() {
                 let b = Box::new(Dropped { paths, copy: e == DROPEFFECT_COPY });
@@ -112,16 +120,38 @@ impl IDropTarget_Impl for Target_Impl {
 
 unsafe fn paths_of(d: &IDataObject) -> Vec<PathBuf> {
     let Ok(mut medium) = d.GetData(&hdrop()) else { return Vec::new() };
-    let h = HDROP(medium.u.hGlobal.0);
-    let out = (0..DragQueryFileW(h, u32::MAX, None))
+    let out = drop_paths(HDROP(medium.u.hGlobal.0));
+    ReleaseStgMedium(&mut medium);
+    out
+}
+
+pub(super) unsafe fn drop_paths(h: HDROP) -> Vec<PathBuf> {
+    (0..DragQueryFileW(h, u32::MAX, None))
         .map(|i| {
             let mut buf = vec![0u16; DragQueryFileW(h, i, None) as usize + 1];
             let n = DragQueryFileW(h, i, Some(&mut buf)) as usize;
             PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]))
         })
-        .collect();
-    ReleaseStgMedium(&mut medium);
-    out
+        .collect()
+}
+
+/// Delete the shell item itself, including the .lnk rather than its target.
+/// Let Windows ask before any operation that cannot go to the Recycle Bin.
+pub fn recycle(owner: HWND, paths: &[PathBuf]) -> Result<bool> {
+    if paths.is_empty() || paths.iter().any(|path| crate::desktop::is_system(path) || !path.is_absolute()) {
+        return Ok(false);
+    }
+    unsafe {
+        let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+        op.SetOwnerWindow(owner)?;
+        op.SetOperationFlags(FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOF_WANTNUKEWARNING)?;
+        for path in paths {
+            let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide(path).as_ptr()), None)?;
+            op.DeleteItem(&item, None)?;
+        }
+        op.PerformOperations()?;
+        Ok(!op.GetAnyOperationsAborted()?.as_bool())
+    }
 }
 
 /// Moves or copies with Windows' own engine: its questions, its progress window, its undo. On a thread of its own.
@@ -149,6 +179,11 @@ pub fn bring(d: Dropped, folder: PathBuf) -> std::thread::JoinHandle<()> {
     })
 }
 
+static DRAG_ORIGIN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+pub fn local_drag(hwnd: HWND) -> bool {
+    !hwnd.0.is_null() && DRAG_ORIGIN.load(Ordering::Relaxed) == hwnd.0 as isize
+}
+
 /// Where a dragged item was let go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Release {
@@ -161,10 +196,22 @@ pub enum Release {
     Elsewhere,
 }
 
+/// A cloud-backed folder and the Desktop can be different volumes. A normal drop
+/// must move the actual item (including a .lnk), even when the shell defaults to copy.
+fn desktop_move(keys: MODIFIERKEYS_FLAGS) -> bool {
+    keys.0 & (MK_CONTROL.0 | MK_ALT) == 0
+}
+
+pub fn move_out(path: PathBuf, desktop: PathBuf) -> Option<std::thread::JoinHandle<()>> {
+    let paths = crate::config::incoming(vec![path], &desktop);
+    (!paths.is_empty()).then(|| bring(Dropped { paths, copy: false }, desktop))
+}
+
 /// The drag of a grouped file. The desktop is never given the drop (the file is on it already, and could be copied beside itself), and
 /// any other target gets a file that is visible again, because "hidden" would travel with it.
 #[implement(IDropSource)]
 struct Source {
+    grouped: bool,
     hwnd: HWND,
     path: PathBuf,
     release: Rc<Cell<Release>>,
@@ -187,6 +234,14 @@ impl IDropSource_Impl for Source_Impl {
         if at == self.hwnd {
             self.release.set(Release::Here);
             return DRAGDROP_S_CANCEL;
+        }
+        if !self.grouped {
+            if desktop_move(keys) && crate::zorder::desktop_at(p) {
+                // Cancel the target's default copy. Only the source schedules the move.
+                self.release.set(Release::Desktop);
+                return DRAGDROP_S_CANCEL;
+            }
+            return if crate::desktop::is_system(&self.path) { DRAGDROP_S_CANCEL } else { DRAGDROP_S_DROP };
         }
         if crate::groups(at) {
             self.release.set(Release::Zone(at.0 as isize));
@@ -218,9 +273,11 @@ pub fn drag_out(hwnd: HWND, path: &std::path::Path, grouped: bool) -> Result<Rel
         let r = (|| -> Result<()> {
             let list = SHCreateShellItemArrayFromIDLists(&[pidl as *const _])?;
             let data: IDataObject = list.BindToHandler(None, &BHID_DataObject)?;
-            let source: Option<IDropSource> = grouped.then(|| Source { hwnd, path: path.to_path_buf(), release: release.clone() }.into());
+            let source: Option<IDropSource> = Some(Source { grouped, hwnd, path: path.to_path_buf(), release: release.clone() }.into());
+            DRAG_ORIGIN.store(hwnd.0 as isize, Ordering::Relaxed);
             OURS.store(grouped, Ordering::Relaxed);
             let r = SHDoDragDrop(hwnd, &data, source.as_ref(), DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK);
+            DRAG_ORIGIN.store(0, Ordering::Relaxed);
             OURS.store(false, Ordering::Relaxed);
             r.map(|_| ())
         })();
@@ -239,7 +296,8 @@ mod tests {
         use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_REMOVE, WM_APP};
         // (Windows answers with the long names, and the folder may be given to us with a short one)
         let temp = std::env::temp_dir().canonicalize().unwrap();
-        let base = PathBuf::from(temp.to_string_lossy().trim_start_matches(r"\\?\")).join(format!("rustygroups-drop-{}", std::process::id()));
+        let base =
+            PathBuf::from(temp.to_string_lossy().trim_start_matches(r"\\?\")).join(format!("rustygroups-drop-{}", std::process::id()));
         let (from, zone) = (base.join("desktop"), base.join("zonă"));
         std::fs::create_dir_all(&from).unwrap();
         std::fs::create_dir_all(&zone).unwrap();
@@ -247,8 +305,14 @@ mod tests {
             OleInitialize(None).unwrap();
             // no window: the target's messages come to this thread's own queue
             let grouping = Rc::new(Cell::new(false));
-            let t: IDropTarget =
-                Target { hwnd: HWND::default(), over: WM_APP + 2, dropped: WM_APP + 3, usable: Default::default(), grouping: grouping.clone() }.into();
+            let t: IDropTarget = Target {
+                hwnd: HWND::default(),
+                over: WM_APP + 2,
+                dropped: WM_APP + 3,
+                usable: Default::default(),
+                grouping: grouping.clone(),
+            }
+            .into();
             for (name, keys, copy) in [("mută.txt", MODIFIERKEYS_FLAGS(0), false), ("copiază.txt", MK_CONTROL, true)] {
                 let file = from.join(name);
                 std::fs::write(&file, name).unwrap();
@@ -294,6 +358,40 @@ mod tests {
             assert!(file.exists());
         }
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn dragging_a_shortcut_to_the_desktop_moves_only_the_link() {
+        use windows::core::Interface;
+        assert!(desktop_move(MODIFIERKEYS_FLAGS(0)));
+        assert!(!desktop_move(MK_CONTROL));
+        assert!(!desktop_move(MODIFIERKEYS_FLAGS(MK_ALT)));
+        let dir = std::env::temp_dir().join(format!("rg-move-link-{}", std::process::id()));
+        let desktop = dir.join("Desktop");
+        std::fs::create_dir_all(&desktop).unwrap();
+        let target = dir.join("target.txt");
+        std::fs::write(&target, "original").unwrap();
+        let link = dir.join("Launcher.lnk");
+        unsafe {
+            OleInitialize(None).unwrap();
+            {
+                let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                shortcut.SetPath(PCWSTR(wide(&target).as_ptr())).unwrap();
+                shortcut.cast::<IPersistFile>().unwrap().Save(PCWSTR(wide(&link).as_ptr()), true).unwrap();
+            }
+            OleUninitialize();
+        }
+        let before = std::fs::read(&link).unwrap();
+        move_out(link.clone(), desktop.clone()).unwrap().join().unwrap();
+        let moved = desktop.join("Launcher.lnk");
+        assert!(!link.exists());
+        assert_eq!(std::fs::read(&moved).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "original");
+        assert!(move_out(moved.clone(), desktop.clone()).is_none());
+        std::fs::remove_file(moved).unwrap();
+        std::fs::remove_file(target).unwrap();
+        std::fs::remove_dir(desktop).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

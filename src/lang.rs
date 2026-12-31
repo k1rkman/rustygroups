@@ -109,6 +109,15 @@ pub fn t() -> &'static Texts {
     &languages()[ACTIVE.load(Ordering::Relaxed)].text
 }
 
+/// A text that is not in the language files yet: Romanian, else English.
+pub fn tr(en: &'static str, ro: &'static str) -> &'static str {
+    if languages()[ACTIVE.load(Ordering::Relaxed)].code == "ro" {
+        ro
+    } else {
+        en
+    }
+}
+
 pub fn choice() -> Option<&'static str> {
     let index = CHOICE.load(Ordering::Relaxed).checked_sub(1)?;
     Some(&languages()[index].code)

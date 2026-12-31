@@ -17,9 +17,9 @@ use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject,
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-const BIN: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
+pub const BIN: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 /// This PC, the user's files, Network, the Recycle Bin, Control Panel.
-const SYSTEM: [&str; 5] = [
+pub const SYSTEM: [&str; 5] = [
     "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
     "::{59031A47-3F72-44A7-89C5-5595FE6B30EE}",
     "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}",
@@ -27,12 +27,38 @@ const SYSTEM: [&str; 5] = [
     "::{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}",
 ];
 
-/// The user's Desktop (`RUSTYGROUPS_DESKTOP` for a test copy) and the one all users share.
-pub fn folders() -> Vec<PathBuf> {
-    if let Some(d) = std::env::var_os("RUSTYGROUPS_DESKTOP") {
-        return std::iter::once(d.into()).chain(public()).collect();
+/// Address the desktop shell view only. Never change selection in an open Explorer folder.
+pub(super) fn desktop_view() -> windows::core::Result<IFolderView> {
+    use windows::core::{Interface, VARIANT};
+    use windows::Win32::System::Com::{CoCreateInstance, IServiceProvider, CLSCTX_ALL};
+    unsafe {
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
+        let mut hwnd = 0;
+        let desktop = windows.FindWindowSW(&VARIANT::from(0i32), &VARIANT::default(), SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)?;
+        let service: IServiceProvider = desktop.cast()?;
+        let browser: IShellBrowser = service.QueryService(&SID_STopLevelBrowser)?;
+        browser.QueryActiveShellView()?.cast()
     }
-    known(&FOLDERID_Desktop).into_iter().chain(public()).collect()
+}
+
+pub(super) fn deselect() -> windows::core::Result<()> {
+    let view = desktop_view()?;
+    unsafe {
+        if view.ItemCount(SVGIO_SELECTION)? > 0 {
+            view.SelectItem(-1, SVSI_DESELECTOTHERS.0 as u32)?;
+        }
+    }
+    Ok(())
+}
+
+/// Never fall back to the shared Desktop as the destination of a move.
+pub fn user_folder() -> Option<PathBuf> {
+    std::env::var_os("RUSTYGROUPS_DESKTOP").map(PathBuf::from).or_else(|| known(&FOLDERID_Desktop))
+}
+
+/// The user's Desktop and the one all users share.
+pub fn folders() -> Vec<PathBuf> {
+    user_folder().into_iter().chain(public()).collect()
 }
 
 /// The desktop all users share (`RUSTYGROUPS_PUBLIC` for a test copy).
@@ -58,17 +84,6 @@ pub fn is_system(path: &Path) -> bool {
 
 pub fn is_bin(path: &Path) -> bool {
     path.to_string_lossy().eq_ignore_ascii_case(BIN)
-}
-
-/// Where the drives keep what was deleted. The other users' folders are in the list too, but cannot be opened.
-pub fn bin_folders() -> Vec<PathBuf> {
-    (b'A'..=b'Z')
-        .map(|c| format!("{}:\\", c as char))
-        // (3: a fixed drive; asking a sleeping network drive could take long)
-        .filter(|d| unsafe { GetDriveTypeW(&HSTRING::from(d.as_str())) } == 3)
-        .filter_map(|d| std::fs::read_dir(format!("{d}$Recycle.Bin")).ok())
-        .flat_map(|d| d.flatten().map(|e| e.path()))
-        .collect()
 }
 
 /// What is on the desktop now but cannot be dragged from the desktop of rustyfiles: the system icons and the shared shortcuts.
