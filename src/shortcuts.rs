@@ -274,18 +274,24 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("example.txt");
         std::fs::write(&path, b"original").unwrap();
-        let mut added = Vec::new();
-        unsafe {
-            OleInitialize(None).unwrap();
+        // the same folder by its short name, where the disk keeps those
+        let mut buf = [0u16; 512];
+        let n = unsafe { windows::Win32::Storage::FileSystem::GetShortPathNameW(PCWSTR(wide(&dir).as_ptr()), Some(&mut buf)) } as usize;
+        let short = PathBuf::from(String::from_utf16_lossy(&buf[..n]));
+        for folder in [&dir, &short] {
+            let mut added = Vec::new();
+            unsafe {
+                OleInitialize(None).unwrap();
+            }
+            let done = paste::run(HWND::default(), std::slice::from_ref(&path), folder, false, &mut added);
+            unsafe {
+                OleUninitialize();
+            }
+            assert!(done.unwrap(), "{folder:?}");
+            assert_eq!(added.len(), 1);
+            assert_ne!(added[0], path);
+            assert_eq!(std::fs::read(&added[0]).unwrap(), b"original");
         }
-        let done = paste::run(HWND::default(), std::slice::from_ref(&path), &dir, false, &mut added);
-        unsafe {
-            OleUninitialize();
-        }
-        assert!(done.unwrap());
-        assert_eq!(added.len(), 1);
-        assert_ne!(added[0], path);
-        assert_eq!(std::fs::read(&added[0]).unwrap(), b"original");
         assert!(path.exists());
         std::fs::remove_dir_all(dir).unwrap();
     }

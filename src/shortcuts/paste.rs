@@ -129,7 +129,9 @@ pub(super) fn run(hwnd: HWND, paths: &[PathBuf], folder: &Path, cut: bool, added
         let result = op.PerformOperations();
         // Even a cancelled batch may have completed a subset of the files.
         let mut items = results.lock().unwrap();
-        items.retain(|p| p.parent().is_some_and(|dir| config::same(dir, folder)));
+        // The shell answers with long names, also when the folder was given by its short one (RUNNER~1).
+        let here = |dir: &Path| config::same(dir, folder) || matches!((dir.canonicalize(), folder.canonicalize()), (Ok(a), Ok(b)) if a == b);
+        items.retain(|p| p.parent().is_some_and(here));
         let complete = items.len() == paths.len();
         added.append(&mut items);
         drop(items);
