@@ -442,6 +442,11 @@ fn hidden_desktop_windows() {
         for &hwnd in &all {
             assert_eq!(with(hwnd, |a| a.layout(scale(hwnd)).vertical_padding), Some(Some(8)));
         }
+        // only the zone that was asked becomes fainter while it is rolled up
+        assert!(settings::handle(h, 444));
+        assert_eq!(config::load(&dir).unwrap()[0].options.rolled_opacity, Some(20));
+        assert!(settings::handle(h, 440));
+        assert_eq!(config::load(&dir).unwrap(), original);
         // the pace is shared too, and choosing "Normal" takes the choice back
         for (id, pace) in [
             (400, config::Pace { animation: Some(0), ..Default::default() }),

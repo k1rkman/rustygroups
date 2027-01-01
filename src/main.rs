@@ -8,6 +8,7 @@ mod autostart;
 mod config;
 mod desktop;
 mod desktop_menu;
+mod front;
 mod geom;
 mod items;
 mod lang;
@@ -331,6 +332,8 @@ impl App {
         self.scroll = layout.scroll;
         let empty = self.items.is_empty().then_some(t().empty.as_str());
         let (opacity, place) = (self.cfg.opacity.min(100) as f32 / 100.0, visible_rect(self.cfg.rect(), layout.h, &self.cfg.options));
+        let rolled = if self.cfg.rolled { self.cfg.options.rolled_opacity.unwrap_or(100).min(100) as f32 / 100.0 } else { 1.0 };
+        let fade = rolled + (1.0 - rolled) * self.motion.open();
         let radius = paint::corner_radius(&layout, &self.cfg.options, true);
         let material = !cfg!(test) && self.under.ready(hwnd, &look, radius);
         paint::show(
@@ -342,6 +345,7 @@ impl App {
                 opacity,
                 material,
                 seen: self.motion.seen(),
+                fade,
                 content: self.motion.open(),
                 layout,
                 look: &look,
@@ -356,7 +360,7 @@ impl App {
             },
         );
         if material {
-            self.under.place(hwnd, place, opacity * self.motion.seen());
+            self.under.place(hwnd, place, opacity * self.motion.seen() * fade);
             self.stir(hwnd);
         }
     }
@@ -670,6 +674,7 @@ fn monitor_bounds(r: Rect) -> (Rect, Rect) {
 
 /// Opens an item; a folder goes straight to rustyfiles when it is installed.
 fn open(path: &Path, is_dir: bool) {
+    front::lower();
     if let Some(icon) = desktop::SYSTEM.into_iter().find(|p| config::same(Path::new(p), path)) {
         let arg = wide(format!("shell:{icon}"));
         unsafe {
@@ -1232,7 +1237,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             // every request to change the order, Windows' own included, ends directly above the desktop
             let p = &mut *(lp.0 as *mut WINDOWPOS);
             if p.flags.0 & (SWP_NOZORDER.0 | SWP_HIDEWINDOW.0) == 0 && !zorder::MOVING.load(Ordering::Relaxed) {
-                match zorder::target(&zorder::visible(), hwnd.0 as isize) {
+                match zorder::place(hwnd) {
                     Some(t) => p.hwndInsertAfter = HWND(t as *mut _),
                     None => p.flags |= SWP_NOZORDER,
                 }
@@ -1264,7 +1269,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_TIMER if wp.0 == TIMER_AWAY => {
             let here = under_pointer(hwnd);
             with(hwnd, |a| {
-                if here {
+                if here || front::up() {
                     a.linger = 0;
                     a.left = None;
                     return;
@@ -1673,6 +1678,7 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, _: 
     }
     if event == EVENT_SYSTEM_FOREGROUND {
         clear_selection(None);
+        front::other();
     }
     for h in windows() {
         with(h, |a| a.settle = 15);
@@ -1886,6 +1892,9 @@ fn run() -> Result<(), String> {
             }
         }
         desktop_menu::sync(false);
+        if !front::listen() {
+            log(&format!("The shortcut {} is not valid or belongs to another program.", config::shortcut().unwrap_or_default()));
+        }
         for (a, b) in [
             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
             (EVENT_OBJECT_SELECTION, EVENT_OBJECT_SELECTIONWITHIN),
@@ -1899,9 +1908,14 @@ fn run() -> Result<(), String> {
         loop {
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).0 > 0 {
+                if m.message == WM_HOTKEY && m.hwnd.is_invalid() {
+                    front::pressed(m.wParam);
+                    continue;
+                }
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
             }
+            front::lower();
             let Some(replacement) = RELOAD.with(|v| v.borrow_mut().take()) else { break };
             config::save(&dir, &replacement.iter().collect::<Vec<_>>()).map_err(|e| e.to_string())?;
             STORE.with(|s| s.borrow_mut().zones = replacement.iter().map(|z| (0, z.clone())).collect());

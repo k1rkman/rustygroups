@@ -130,5 +130,8 @@
   "none": "Keine",
   "fast": "Schnell",
   "normal": "Normal",
-  "slow": "Langsam"
+  "slow": "Langsam",
+  "rolled_opacity": "Deckkraft im eingeklappten Zustand",
+  "to_front": "Tastenkürzel: Zonen in den Vordergrund holen",
+  "shortcut_taken": "Dieses Tastenkürzel wird schon von einem anderen Programm verwendet. Wähle ein anderes."
 }

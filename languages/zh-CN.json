@@ -130,5 +130,8 @@
   "none": "无",
   "fast": "快",
   "normal": "正常",
-  "slow": "慢"
+  "slow": "慢",
+  "rolled_opacity": "收起时的不透明度",
+  "to_front": "将分组显示到最前的快捷键",
+  "shortcut_taken": "该快捷键已被其他程序占用，请选择其他快捷键。"
 }

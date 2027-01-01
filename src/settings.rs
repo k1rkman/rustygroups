@@ -27,6 +27,11 @@ const PACES: [(&str, [u32; 4]); 3] = [
     ("open_delay", [0, 50, config::Pace::OPEN, 400]),
     ("close_delay", [0, 50, config::Pace::CLOSE, 800]),
 ];
+/// None, then the offered ones, then one written in the file.
+const SHORTCUT_MENU: usize = 420;
+/// All of it, then these percents.
+const ROLLED_MENU: usize = 440;
+const ROLLED: [u8; 5] = [80, 60, 40, 20, 10];
 const GAPS: &[i32] = &[0, 2, 3, 4, 6, 8, 12, 16];
 const FONT_SIZES: &[i32] = &[9, 10, 11, 12, 13, 14, 16, 18, 20, 24];
 const FONTS: &[&str] = &["Segoe UI", "Segoe UI Variable Text", "Arial", "Calibri", "Consolas", "Tahoma", "Verdana"];
@@ -142,6 +147,22 @@ pub fn append(m: HMENU, z: &Zone, library: &themes::Library) {
                 check(p, 1200 + n, &format!("{n}%"), z.opacity as usize == n)
             }
         });
+        submenu(s, lang::x("rolled_opacity"), |p| {
+            check(p, ROLLED_MENU, "100%", o.rolled_opacity.unwrap_or(100) >= 100);
+            for (i, n) in ROLLED.iter().enumerate() {
+                check(p, ROLLED_MENU + 1 + i, &format!("{n}%"), o.rolled_opacity == Some(*n));
+            }
+        });
+        submenu(s, lang::x("to_front"), |p| {
+            let now = config::shortcut();
+            check(p, SHORTCUT_MENU, lang::x("none"), now.is_none());
+            for (i, keys) in front::OFFERED.iter().enumerate() {
+                check(p, SHORTCUT_MENU + 1 + i, keys, now.as_deref() == Some(keys));
+            }
+            if let Some(own) = now.filter(|n| !front::OFFERED.contains(&n.as_str())) {
+                check(p, SHORTCUT_MENU + 1 + front::OFFERED.len(), &own.replace('&', "&&"), true);
+            }
+        });
         submenu(s, lang::x("pace"), |p| {
             let now = [config::pace().animation(), config::pace().open(), config::pace().close()];
             for (i, (name, speeds)) in PACES.iter().enumerate() {
@@ -210,6 +231,8 @@ fn change(z: &mut Zone, id: usize) {
         1061..=1067 => o.font = Some(FONTS[id - 1061].to_owned()),
         1080..=1090 => o.font_size = number(id, 1080, FONT_SIZES),
         1100..=1110 => o.title_size = number(id, 1100, FONT_SIZES),
+        ROLLED_MENU => o.rolled_opacity = None,
+        441..=445 => o.rolled_opacity = Some(ROLLED[id - ROLLED_MENU - 1]),
         1200..=1300 => z.opacity = (id - 1200) as u8,
         _ => {}
     }
@@ -236,6 +259,18 @@ pub fn handle(hwnd: HWND, id: usize) -> bool {
         STORE.with(|store| write(&store.borrow()));
         return true;
     }
+    if (SHORTCUT_MENU..=SHORTCUT_MENU + front::OFFERED.len()).contains(&id) {
+        let before = config::shortcut();
+        config::set_shortcut(id.checked_sub(SHORTCUT_MENU + 1).map(|i| front::OFFERED[i].to_owned()));
+        if front::listen() {
+            STORE.with(|store| write(&store.borrow()));
+        } else {
+            config::set_shortcut(before);
+            front::listen();
+            std::thread::spawn(|| fail(lang::x("shortcut_taken")));
+        }
+        return true;
+    }
     if (40..=43).contains(&id) {
         if let Err(e) = layout_menu(hwnd, id) {
             fail(&e)
@@ -243,7 +278,7 @@ pub fn handle(hwnd: HWND, id: usize) -> bool {
         return true;
     }
     let icon = DESKTOP_ICONS.into_iter().find(|entry| entry.0 == id);
-    if icon.is_none() && !(20..=38).contains(&id) && !(50..=57).contains(&id) && !(60..=67).contains(&id) && !(1000..=1300).contains(&id) {
+    if icon.is_none() && !(20..=38).contains(&id) && !(50..=57).contains(&id) && !(60..=67).contains(&id) && !(1000..=1300).contains(&id) && !(ROLLED_MENU..=ROLLED_MENU + ROLLED.len()).contains(&id) {
         return false;
     }
     with(hwnd, |a| {

@@ -130,5 +130,8 @@
   "none": "Fără",
   "fast": "Rapid",
   "normal": "Normal",
-  "slow": "Lent"
+  "slow": "Lent",
+  "rolled_opacity": "Opacitatea cât e strânsă",
+  "to_front": "Scurtătură pentru zone în față",
+  "shortcut_taken": "Scurtătura nu poate fi folosită: o are alt program. Alege alta."
 }

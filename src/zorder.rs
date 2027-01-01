@@ -80,7 +80,7 @@ pub fn visible() -> Vec<Win> {
             .map(|&h| Win {
                 hwnd: h.0 as isize,
                 zone: !GetPropW(h, MARK).is_invalid(),
-                topmost: GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0,
+                topmost: topmost(h),
                 // Explorer's counts beside rustyfiles' own: after Win+D it can be the one on top, for rustyfiles raises its window with
                 // HWND_TOP, which Windows ignores from a program that is not in front (seen with 1.3.3). (Explorer moves its icons to a
                 // WorkerW of their own for some wallpapers.)
@@ -99,12 +99,29 @@ pub fn visible() -> Vec<Win> {
     }
 }
 
+fn topmost(h: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+}
+
+/// Where a request to change the order ends, `None` when nothing is to change.
+pub fn place(me: HWND) -> Option<isize> {
+    if crate::front::up() {
+        return (!topmost(me)).then_some(HWND_TOPMOST.0 as isize);
+    }
+    target(&visible(), me.0 as isize)
+}
+
 /// Set while [`settle`] moves the window itself: the window procedure then lets the request through as it is.
 pub static MOVING: AtomicBool = AtomicBool::new(false);
 
 /// Puts the window in its place if it is not there; tells whether it was not.
 pub fn settle(me: HWND) -> bool {
-    let Some(t) = target(&visible(), me.0 as isize) else { return false };
+    let up = crate::front::up();
+    if up && topmost(me) {
+        return false;
+    }
+    let wanted = if up { Some(HWND_TOPMOST.0 as isize) } else { target(&visible(), me.0 as isize) };
+    let Some(t) = wanted else { return false };
     let put = |after: HWND| unsafe {
         let _ = SetWindowPos(me, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     };

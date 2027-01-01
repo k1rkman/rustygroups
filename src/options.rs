@@ -33,6 +33,9 @@ pub struct Options {
     /// Auto follows the monitor edge, then the title bar away from the edges.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collapse_down: Option<bool>,
+    /// How much of a rolled up zone is seen, in percent; all of it when not set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rolled_opacity: Option<u8>,
     pub square_corners: bool,
     pub no_snap_taskbar: bool,
     pub no_snap_screen: bool,

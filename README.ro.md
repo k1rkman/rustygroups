@@ -37,6 +37,9 @@ Windows pentru ea.
   se poate strânge în sus sau în jos.
 - **Ascundere:** Ascunde până trece mouse-ul. Rămâne doar un contur slab. Dacă ai uitat unde e, pornește programul încă o dată: apare
   câteva secunde.
+- **În față:** Setări › Scurtătură pentru zone în față; oprită până alegi una. Arată toate zonele, deschise, peste programe. Aceleași
+  taste, Esc, un clic în altă parte sau deschiderea unui fișier le trimit înapoi.
+- **Mai transparentă cât e strânsă:** Setări › Opacitatea cât e strânsă, pentru titlu, text și chenar; deschisă, zona arată ca înainte.
 - **Viteză:** Setări › Animații și așteptare alege cât de repede se mișcă zonele și cât așteaptă până se deschid și se închid, pentru
   toate zonele odată.
 - **Arată un folder…:** zona afișează un folder; ce tragi atunci în ea se **mută** în acel folder (cu Ctrl se copiază), iar ce tragi din

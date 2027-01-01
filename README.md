@@ -41,6 +41,10 @@ Right click on the **title** of a zone has its commands and **Settings**. Right 
   bottom, and the zone can roll up or down.
 - **Hide until the pointer is over it:** only a faint outline stays. If you forgot where a zone is, start the program again: it shows for
   a few seconds.
+- **To the front:** Settings › Shortcut to bring the zones to the front is off until you choose one. It shows all zones, open, above the
+  programs. The same keys, Esc, a click elsewhere or opening something sends them back. Other keys can be written in `config.json` while
+  the program is closed, for instance `"shortcut": "Ctrl+Alt+F9"`.
+- **Fainter while rolled up:** Settings › Opacity while rolled up, for the title, its text and border; an open zone is as before.
 - **Speed:** Settings › Animations and delays sets how fast the zones move and how long they wait before they open and close, for all
   zones at once. Other times, in milliseconds, can be written in `config.json` while the program is closed, for instance
   `"pace": { "animation": 150, "open": 20, "close": 500 }`.

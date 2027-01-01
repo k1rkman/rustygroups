@@ -176,6 +176,19 @@ thread_local! {
     static PACE: std::cell::Cell<Pace> = const { std::cell::Cell::new(Pace { animation: None, open: None, close: None }) };
 }
 
+thread_local! {
+    static SHORTCUT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The keys that bring the zones to the front ("Ctrl+Alt+G"); none unless chosen.
+pub fn shortcut() -> Option<String> {
+    SHORTCUT.with(|s| s.borrow().clone())
+}
+
+pub fn set_shortcut(value: Option<String>) {
+    SHORTCUT.with(|s| *s.borrow_mut() = value.filter(|v| !v.trim().is_empty()));
+}
+
 pub fn pace() -> Pace {
     PACE.get()
 }
@@ -188,6 +201,8 @@ pub fn set_pace(value: Pace) {
 struct File {
     #[serde(default)]
     pace: Pace,
+    #[serde(default)]
+    shortcut: Option<String>,
     #[serde(default)]
     vertical_padding: Option<i32>,
     zones: Vec<Zone>,
@@ -204,6 +219,7 @@ pub fn load(dir: &Path) -> Result<Vec<Zone>, String> {
             crate::layouts::validate(&f.zones)?;
             set_vertical_padding(f.vertical_padding);
             set_pace(f.pace);
+            set_shortcut(f.shortcut);
             lang::choose(f.language.as_deref());
             lang::apply();
             Ok(if f.zones.is_empty() { vec![first()] } else { f.zones })
@@ -211,6 +227,7 @@ pub fn load(dir: &Path) -> Result<Vec<Zone>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             set_vertical_padding(None);
             set_pace(Pace::default());
+            set_shortcut(None);
             Ok(vec![first()])
         }
         Err(e) => Err(format!("config.json: {e}")),
@@ -224,6 +241,9 @@ pub fn save(dir: &Path, zones: &[&Zone]) -> std::io::Result<()> {
     let mut file = serde_json::json!({ "language": lang::choice(), "zones": zones });
     if let Some(px) = vertical_padding() {
         file["vertical_padding"] = px.into();
+    }
+    if let Some(keys) = shortcut() {
+        file["shortcut"] = keys.into();
     }
     if pace() != Pace::default() {
         file["pace"] = serde_json::to_value(pace())?;
@@ -276,9 +296,13 @@ mod tests {
         let path = d.join("config.json");
         let chosen = Pace { animation: Some(0), open: None, close: Some(99_999) };
         set_pace(chosen);
+        set_shortcut(Some("Ctrl+Alt+G".into()));
         save(&d, &[&first()]).unwrap();
         set_pace(Pace::default());
+        set_shortcut(None);
         load(&d).unwrap();
+        assert_eq!(shortcut().as_deref(), Some("Ctrl+Alt+G"));
+        set_shortcut(None);
         assert_eq!(pace(), chosen);
         assert_eq!((pace().animation(), pace().open(), pace().close()), (0, Pace::OPEN, 5000));
         set_pace(Pace::default());

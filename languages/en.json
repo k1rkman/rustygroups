@@ -130,5 +130,8 @@
   "none": "None",
   "fast": "Fast",
   "normal": "Normal",
-  "slow": "Slow"
+  "slow": "Slow",
+  "rolled_opacity": "Opacity while rolled up",
+  "to_front": "Shortcut to bring the zones to the front",
+  "shortcut_taken": "That shortcut cannot be used: another program has it. Choose another one."
 }

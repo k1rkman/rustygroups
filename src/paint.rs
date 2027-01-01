@@ -23,6 +23,8 @@ pub struct Scene<'a> {
     pub material: bool,
     /// How much of the zone is seen: at 0 only a faint outline marks its place.
     pub seen: f32,
+    /// All of it is drawn this much fainter, text and border too; 1 is as it is.
+    pub fade: f32,
     /// How much of the names and icons is seen: at 0 there is only the title.
     pub content: f32,
     pub layout: Layout,
@@ -43,6 +45,13 @@ fn over(dst: u32, src: u32) -> u32 {
     let inv = 255 - (src >> 24);
     let ch = |s: u32| ((src >> s) & 255) + (((dst >> s) & 255) * inv + 127) / 255;
     (ch(24).min(255) << 24) | (ch(16).min(255) << 16) | (ch(8).min(255) << 8) | ch(0).min(255)
+}
+
+/// A premultiplied pixel at a part of its strength. One that was there stays there: the mouse goes through what is not.
+fn fainter(p: u32, k: f32) -> u32 {
+    let ch = |s: u32| (((p >> s) & 255) as f32 * k).round() as u32;
+    let a = if p >> 24 == 0 { 0 } else { ch(24).max(1) };
+    (a << 24) | (ch(16).min(a) << 16) | (ch(8).min(a) << 8) | ch(0).min(a)
 }
 
 /// `rgb` at `alpha` (0..=1), premultiplied.
@@ -398,6 +407,9 @@ pub fn show(hwnd: HWND, s: &Scene) {
                 let native = labels::draw(s, px);
                 words(w, h, bits as *const u8, s, native);
             }
+            if s.fade < 1.0 {
+                px.iter_mut().for_each(|p| *p = fainter(*p, s.fade));
+            }
 
             let blend = BLENDFUNCTION {
                 BlendOp: AC_SRC_OVER as u8,
@@ -518,6 +530,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_fainter_pixel_still_takes_the_mouse() {
+        assert_eq!(fainter(0xff804020, 0.5), 0x80402010);
+        assert_eq!(fainter(0x01010101, 0.1), 0x01000000);
+        assert_eq!(fainter(0, 0.5), 0);
+        assert_eq!(fainter(0xff804020, 1.0), 0xff804020);
+    }
+
+    #[test]
     fn square_frames_have_no_transparent_corners() {
         let look = crate::look::now();
         for bottom in [false, true] {
@@ -557,6 +577,7 @@ mod tests {
                             opacity: 1.0,
                             material,
                             seen: 1.0,
+                            fade: 1.0,
                             content: if h == 30 { 0.0 } else { 1.0 },
                             layout,
                             look: &look,
@@ -641,6 +662,7 @@ mod tests {
                 opacity: 1.0,
                 material: false,
                 seen: 1.0,
+                fade: 1.0,
                 content: if r.h == 30 { 0.0 } else { 1.0 },
                 layout,
                 look: &look,
@@ -716,6 +738,7 @@ mod tests {
                     opacity: 1.,
                     material: false,
                     seen: 1.,
+                    fade: 1.0,
                     content: 1.,
                     layout: l,
                     look: &look,
