@@ -122,5 +122,13 @@
   "editor_error": "Windows konnte den Farbeditor nicht öffnen.",
   "rename_failed": "Umbenennen nicht möglich.",
   "max_zones": "Die maximale Anzahl an Zonen ist erreicht.",
-  "desktop_new_zone": "RustyGroups - Neue Zone"
+  "desktop_new_zone": "RustyGroups - Neue Zone",
+  "pace": "Animationen und Verzögerungen (alle Zonen)",
+  "anim_speed": "Geschwindigkeit der Animation",
+  "open_delay": "Verzögerung beim Öffnen",
+  "close_delay": "Verzögerung beim Schließen",
+  "none": "Keine",
+  "fast": "Schnell",
+  "normal": "Normal",
+  "slow": "Langsam"
 }

@@ -122,5 +122,13 @@
   "editor_error": "Windows nu a putut deschide editorul de teme.",
   "rename_failed": "Redenumirea nu a reușit.",
   "max_zones": "Ai atins numărul maxim de zone.",
-  "desktop_new_zone": "RustyGroups - Zonă nouă"
+  "desktop_new_zone": "RustyGroups - Zonă nouă",
+  "pace": "Animații și așteptare (toate zonele)",
+  "anim_speed": "Viteza animației",
+  "open_delay": "Așteptarea la deschidere",
+  "close_delay": "Așteptarea la închidere",
+  "none": "Fără",
+  "fast": "Rapid",
+  "normal": "Normal",
+  "slow": "Lent"
 }

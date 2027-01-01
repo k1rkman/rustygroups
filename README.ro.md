@@ -37,6 +37,8 @@ Windows pentru ea.
   se poate strânge în sus sau în jos.
 - **Ascundere:** Ascunde până trece mouse-ul. Rămâne doar un contur slab. Dacă ai uitat unde e, pornește programul încă o dată: apare
   câteva secunde.
+- **Viteză:** Setări › Animații și așteptare alege cât de repede se mișcă zonele și cât așteaptă până se deschid și se închid, pentru
+  toate zonele odată.
 - **Arată un folder…:** zona afișează un folder; ce tragi atunci în ea se **mută** în acel folder (cu Ctrl se copiază), iar ce tragi din
   ea pe desktop se mută acolo.
 - **Pornire automată:** Pornește odată cu Windows. Oprită de la început; la dezinstalare se șterge singură.

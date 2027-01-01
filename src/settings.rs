@@ -20,6 +20,13 @@ fn shows_icon(zone: &Zone, path: &str) -> bool {
 const ICONS: &[i32] = &[16, 20, 24, 32, 40, 48, 56, 64, 80, 96];
 const PADDING: &[i32] = &[4, 6, 8, 10, 12, 16];
 const PADDING_MENU: usize = 1120;
+/// Shared by all zones: the animation, the opening and the closing, each with its four speeds in milliseconds.
+const PACE_MENU: usize = 400;
+const PACES: [(&str, [u32; 4]); 3] = [
+    ("anim_speed", [0, 110, config::Pace::ANIMATION, 400]),
+    ("open_delay", [0, 50, config::Pace::OPEN, 400]),
+    ("close_delay", [0, 50, config::Pace::CLOSE, 800]),
+];
 const GAPS: &[i32] = &[0, 2, 3, 4, 6, 8, 12, 16];
 const FONT_SIZES: &[i32] = &[9, 10, 11, 12, 13, 14, 16, 18, 20, 24];
 const FONTS: &[&str] = &["Segoe UI", "Segoe UI Variable Text", "Arial", "Calibri", "Consolas", "Tahoma", "Verdana"];
@@ -135,6 +142,16 @@ pub fn append(m: HMENU, z: &Zone, library: &themes::Library) {
                 check(p, 1200 + n, &format!("{n}%"), z.opacity as usize == n)
             }
         });
+        submenu(s, lang::x("pace"), |p| {
+            let now = [config::pace().animation(), config::pace().open(), config::pace().close()];
+            for (i, (name, speeds)) in PACES.iter().enumerate() {
+                submenu(p, lang::x(name), |q| {
+                    for (j, label) in [lang::x("none"), lang::x("fast"), lang::x("normal"), lang::x("slow")].iter().enumerate() {
+                        check(q, PACE_MENU + i * 4 + j, label, now[i] == speeds[j]);
+                    }
+                });
+            }
+        });
     });
     submenu(m, lang::x("layouts"), |s| {
         entry(s, MF_STRING, 40, lang::x("back_up"));
@@ -207,6 +224,16 @@ pub fn handle(hwnd: HWND, id: usize) -> bool {
                 a.draw(h);
             });
         }
+        return true;
+    }
+    if (PACE_MENU..PACE_MENU + 12).contains(&id) {
+        let (i, j) = ((id - PACE_MENU) / 4, (id - PACE_MENU) % 4);
+        // (the third is how it is without a choice)
+        let chosen = (j != 2).then_some(PACES[i].1[j]);
+        let mut pace = config::pace();
+        *[&mut pace.animation, &mut pace.open, &mut pace.close][i] = chosen;
+        config::set_pace(pace);
+        STORE.with(|store| write(&store.borrow()));
         return true;
     }
     if (40..=43).contains(&id) {

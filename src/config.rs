@@ -141,8 +141,53 @@ pub fn set_vertical_padding(value: Option<i32>) {
     VERTICAL_PADDING.set(value.map(|v| v.clamp(0, 40)));
 }
 
+/// How fast the zones move, open and close, in milliseconds; shared by all zones. What is not chosen is not in the file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pace {
+    /// One whole movement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub animation: Option<u32>,
+    /// From the pointer coming over a rolled up or hidden zone until it opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open: Option<u32>,
+    /// From the pointer leaving until it closes again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close: Option<u32>,
+}
+
+impl Pace {
+    pub const ANIMATION: u32 = 220;
+    pub const OPEN: u32 = 150;
+    pub const CLOSE: u32 = 120;
+    const MOST: u32 = 5000;
+    pub fn animation(&self) -> u32 {
+        self.animation.unwrap_or(Self::ANIMATION).min(Self::MOST)
+    }
+    pub fn open(&self) -> u32 {
+        self.open.unwrap_or(Self::OPEN).min(Self::MOST)
+    }
+    pub fn close(&self) -> u32 {
+        self.close.unwrap_or(Self::CLOSE).min(Self::MOST)
+    }
+}
+
+thread_local! {
+    static PACE: std::cell::Cell<Pace> = const { std::cell::Cell::new(Pace { animation: None, open: None, close: None }) };
+}
+
+pub fn pace() -> Pace {
+    PACE.get()
+}
+
+pub fn set_pace(value: Pace) {
+    PACE.set(value);
+}
+
 #[derive(Deserialize)]
 struct File {
+    #[serde(default)]
+    pace: Pace,
     #[serde(default)]
     vertical_padding: Option<i32>,
     zones: Vec<Zone>,
@@ -158,12 +203,14 @@ pub fn load(dir: &Path) -> Result<Vec<Zone>, String> {
             let f: File = serde_json::from_slice(&b).map_err(|e| format!("config.json: {e}"))?;
             crate::layouts::validate(&f.zones)?;
             set_vertical_padding(f.vertical_padding);
+            set_pace(f.pace);
             lang::choose(f.language.as_deref());
             lang::apply();
             Ok(if f.zones.is_empty() { vec![first()] } else { f.zones })
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             set_vertical_padding(None);
+            set_pace(Pace::default());
             Ok(vec![first()])
         }
         Err(e) => Err(format!("config.json: {e}")),
@@ -177,6 +224,9 @@ pub fn save(dir: &Path, zones: &[&Zone]) -> std::io::Result<()> {
     let mut file = serde_json::json!({ "language": lang::choice(), "zones": zones });
     if let Some(px) = vertical_padding() {
         file["vertical_padding"] = px.into();
+    }
+    if pace() != Pace::default() {
+        file["pace"] = serde_json::to_value(pace())?;
     }
     std::fs::write(&tmp, serde_json::to_vec_pretty(&file)?)?;
     std::fs::rename(tmp, dir.join("config.json"))
@@ -216,6 +266,27 @@ mod tests {
         set_vertical_padding(Some(12));
         load(&d).unwrap();
         assert_eq!(vertical_padding(), None);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(d).unwrap();
+    }
+
+    #[test]
+    fn the_pace_belongs_to_all_zones_and_is_optional() {
+        let d = std::env::temp_dir().join(format!("rustygroups-pace-{}", std::process::id()));
+        let path = d.join("config.json");
+        let chosen = Pace { animation: Some(0), open: None, close: Some(99_999) };
+        set_pace(chosen);
+        save(&d, &[&first()]).unwrap();
+        set_pace(Pace::default());
+        load(&d).unwrap();
+        assert_eq!(pace(), chosen);
+        assert_eq!((pace().animation(), pace().open(), pace().close()), (0, Pace::OPEN, 5000));
+        set_pace(Pace::default());
+        save(&d, &[&first()]).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("pace"));
+        set_pace(chosen);
+        load(&d).unwrap();
+        assert_eq!(pace(), Pace::default());
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(d).unwrap();
     }

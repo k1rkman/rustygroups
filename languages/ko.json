@@ -122,5 +122,13 @@
   "editor_error": "Windows에서 테마 편집기를 열지 못했어요.",
   "rename_failed": "이름을 바꿀 수 없어요.",
   "max_zones": "구역을 더 만들 수 없어요. 최대 개수에 도달했어요.",
-  "desktop_new_zone": "RustyGroups - 새 구역"
+  "desktop_new_zone": "RustyGroups - 새 구역",
+  "pace": "애니메이션 및 지연 시간(모든 구역)",
+  "anim_speed": "애니메이션 속도",
+  "open_delay": "펼치기 전 지연 시간",
+  "close_delay": "접기 전 지연 시간",
+  "none": "없음",
+  "fast": "빠르게",
+  "normal": "보통",
+  "slow": "느리게"
 }

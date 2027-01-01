@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -76,6 +77,8 @@ const TIMER_SETTLE: usize = 2;
 const TIMER_PEEK: usize = 3;
 /// Runs while such a zone is open, and closes it once the pointer has left.
 const TIMER_AWAY: usize = 4;
+/// How often an open zone looks whether the pointer has left, in milliseconds.
+const AWAY_LOOK: u32 = 50;
 /// Looks whether rustyfiles' look has changed.
 const TIMER_LOOK: usize = 5;
 /// Nothing has happened to the zone for a while: its glass goes to rest.
@@ -140,8 +143,12 @@ struct App {
     peek: bool,
     /// It was just closed by the user with the pointer on it: it does not open again before the pointer has left.
     wait: bool,
-    /// How many more looks a zone stays open without the pointer (shown at the start, so the user sees where it is).
+    /// How much longer a zone stays open without the pointer, in steps of 0.3 s (shown at the start, so the user sees where it is).
     linger: u32,
+    /// Since when the pointer is away from an open zone.
+    left: Option<Instant>,
+    /// The pointer came over it, and it is about to open.
+    asked: bool,
     menu: bool,
     shell_handler: Option<Rc<shell_menu::Handler>>,
     addon_menu: Option<addon_menu::Pending>,
@@ -286,8 +293,9 @@ impl App {
     fn open(&mut self, hwnd: HWND) {
         if self.collapsed() || self.ghost() {
             self.peek = true;
+            self.left = None;
             self.draw(hwnd);
-            unsafe { SetTimer(hwnd, TIMER_AWAY, 300, None) };
+            unsafe { SetTimer(hwnd, TIMER_AWAY, AWAY_LOOK, None) };
         }
     }
     /// After a choice of the user's: shows its effect at once, though the pointer is still on the zone.
@@ -1209,7 +1217,12 @@ fn mouse_move(hwnd: HWND, p: POINT) {
     });
     track(hwnd);
     if with(hwnd, |a| !a.wait && a.press.is_none() && (a.collapsed() || a.ghost())).unwrap_or(false) {
-        unsafe { SetTimer(hwnd, TIMER_PEEK, 150, None) };
+        let wait = config::pace().open();
+        // A zone that waits does so until the pointer rests: one that only passes by does not open it. A quick one opens on the way.
+        let first = with(hwnd, |a| !std::mem::replace(&mut a.asked, true)).unwrap_or(false);
+        if first || wait >= config::Pace::OPEN {
+            unsafe { SetTimer(hwnd, TIMER_PEEK, wait, None) };
+        }
     }
 }
 
@@ -1239,6 +1252,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_TIMER if wp.0 == TIMER_PEEK => {
             let _ = KillTimer(hwnd, TIMER_PEEK);
+            with(hwnd, |a| a.asked = false);
             if under_pointer(hwnd) {
                 with(hwnd, |a| {
                     if !a.wait && a.press.is_none() {
@@ -1252,11 +1266,17 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             with(hwnd, |a| {
                 if here {
                     a.linger = 0;
-                } else if a.linger > 0 {
-                    a.linger -= 1;
-                } else if !a.menu && !a.drop && a.edit.is_none() && a.press.is_none() {
+                    a.left = None;
+                    return;
+                }
+                let away = a.left.get_or_insert_with(Instant::now).elapsed();
+                if away < Duration::from_millis((config::pace().close() + a.linger * 300).into()) {
+                    return;
+                }
+                if !a.menu && !a.drop && a.edit.is_none() && a.press.is_none() {
                     let _ = KillTimer(hwnd, TIMER_AWAY);
                     a.peek = false;
+                    a.linger = 0;
                     a.draw(hwnd);
                 }
             });
@@ -1421,6 +1441,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             for h in windows() {
                 with(h, |a| {
                     a.linger = 8;
+                    a.left = None;
                     a.open(h);
                 });
                 bring_into_view(h);
@@ -1706,6 +1727,8 @@ fn create(cfg: Zone) -> Result<HWND, String> {
             peek: true,
             wait: false,
             linger: 8,
+            left: None,
+            asked: false,
             menu: false,
             shell_handler: None,
             addon_menu: None,
@@ -1720,7 +1743,7 @@ fn create(cfg: Zone) -> Result<HWND, String> {
             a.watch(hwnd);
             a.conceal();
         });
-        SetTimer(hwnd, TIMER_AWAY, 300, None);
+        SetTimer(hwnd, TIMER_AWAY, AWAY_LOOK, None);
         SetTimer(hwnd, TIMER_SLOW, 3000, None);
         SetTimer(hwnd, TIMER_LOOK, 1000, None);
         SetTimer(hwnd, TIMER_FRESH, 60_000, None);

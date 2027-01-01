@@ -122,5 +122,13 @@
   "editor_error": "Windows could not open the theme editor.",
   "rename_failed": "Cannot rename item.",
   "max_zones": "The layout already has the maximum number of zones.",
-  "desktop_new_zone": "RustyGroups - New zone"
+  "desktop_new_zone": "RustyGroups - New zone",
+  "pace": "Animations and delays (all zones)",
+  "anim_speed": "Animation speed",
+  "open_delay": "Delay before opening",
+  "close_delay": "Delay before closing",
+  "none": "None",
+  "fast": "Fast",
+  "normal": "Normal",
+  "slow": "Slow"
 }

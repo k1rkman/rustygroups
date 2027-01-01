@@ -41,6 +41,9 @@ Right click on the **title** of a zone has its commands and **Settings**. Right 
   bottom, and the zone can roll up or down.
 - **Hide until the pointer is over it:** only a faint outline stays. If you forgot where a zone is, start the program again: it shows for
   a few seconds.
+- **Speed:** Settings › Animations and delays sets how fast the zones move and how long they wait before they open and close, for all
+  zones at once. Other times, in milliseconds, can be written in `config.json` while the program is closed, for instance
+  `"pace": { "animation": 150, "open": 20, "close": 500 }`.
 - **Show a folder…:** the zone shows a folder instead; what you drop on it then is **moved** into that folder (copied with Ctrl), and what
   you drag from it to the desktop is moved there.
 - **Start with Windows:** off until you turn it on.

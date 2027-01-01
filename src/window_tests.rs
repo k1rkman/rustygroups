@@ -442,6 +442,23 @@ fn hidden_desktop_windows() {
         for &hwnd in &all {
             assert_eq!(with(hwnd, |a| a.layout(scale(hwnd)).vertical_padding), Some(Some(8)));
         }
+        // the pace is shared too, and choosing "Normal" takes the choice back
+        for (id, pace) in [
+            (400, config::Pace { animation: Some(0), ..Default::default() }),
+            (405, config::Pace { animation: Some(0), open: Some(50), close: None }),
+            (411, config::Pace { animation: Some(0), open: Some(50), close: Some(800) }),
+            (402, config::Pace { animation: None, open: Some(50), close: Some(800) }),
+            (406, config::Pace { animation: None, open: None, close: Some(800) }),
+            (410, config::Pace::default()),
+        ] {
+            assert!(settings::handle(h, id));
+            assert_eq!(config::load(&dir).unwrap(), original);
+            assert_eq!(config::pace(), pace);
+            let m = CreatePopupMenu().unwrap();
+            settings::append(m, &zone, &themes::library());
+            assert_ne!(GetMenuState(m, id as u32, MF_BYCOMMAND) & MF_CHECKED.0, 0);
+            DestroyMenu(m).unwrap();
+        }
         assert!(settings::handle(h, 1120));
         assert_eq!(config::load(&dir).unwrap(), original);
         assert_eq!(config::vertical_padding(), None);

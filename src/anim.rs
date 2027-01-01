@@ -10,8 +10,6 @@ use windows::Win32::Foundation::{BOOL, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const TIME: Duration = Duration::from_millis(220);
-
 /// What a zone shares with its thread.
 #[derive(Default)]
 struct Link {
@@ -36,6 +34,8 @@ pub struct Motion {
     from: [f32; 2],
     to: [f32; 2],
     start: Option<Instant>,
+    /// How long this movement takes.
+    time: Duration,
     next: u32,
     link: Arc<Link>,
 }
@@ -48,7 +48,7 @@ impl Drop for Motion {
 
 impl Motion {
     pub fn new() -> Motion {
-        Motion { now: [1.0; 2], from: [1.0; 2], to: [1.0; 2], start: None, next: 0, link: Default::default() }
+        Motion { now: [1.0; 2], from: [1.0; 2], to: [1.0; 2], start: None, time: Duration::ZERO, next: 0, link: Default::default() }
     }
     /// The posted step has arrived.
     pub fn taken(&self) {
@@ -68,12 +68,13 @@ impl Motion {
             return;
         }
         (self.from, self.to) = (self.now, [open, seen]);
+        self.time = Duration::from_millis(crate::config::pace().animation().into());
         // Windows' own "animation effects" switch
         let mut wanted = BOOL(1);
         unsafe {
             let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut wanted as *mut _ as *mut _), Default::default());
         }
-        if !wanted.as_bool() {
+        if !wanted.as_bool() || self.time.is_zero() {
             self.now = self.to;
             self.start = None;
             self.link.run.store(0, Ordering::Relaxed);
@@ -99,7 +100,7 @@ impl Motion {
     /// Moves on to where it should be by now; false when nothing moves.
     pub fn step(&mut self) -> bool {
         let Some(s) = self.start else { return false };
-        self.at(s.elapsed().as_secs_f32() / TIME.as_secs_f32());
+        self.at(s.elapsed().as_secs_f32() / self.time.as_secs_f32());
         true
     }
     fn at(&mut self, t: f32) {

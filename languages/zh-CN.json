@@ -122,5 +122,13 @@
   "editor_error": "Windows 无法打开主题编辑器。",
   "rename_failed": "无法重命名该项目。",
   "max_zones": "分组数量已达到上限。",
-  "desktop_new_zone": "RustyGroups - 新建分组"
+  "desktop_new_zone": "RustyGroups - 新建分组",
+  "pace": "动画和延迟（所有分组）",
+  "anim_speed": "动画速度",
+  "open_delay": "展开前的延迟",
+  "close_delay": "收起前的延迟",
+  "none": "无",
+  "fast": "快",
+  "normal": "正常",
+  "slow": "慢"
 }
