@@ -112,6 +112,10 @@ pub(super) fn draw(s: &Scene, pixels: &mut [u32]) -> bool {
         };
         let mut bits = std::ptr::null_mut();
         let Ok(bitmap) = CreateDIBSection(font.dc, &info, DIB_RGB_COLORS, &mut bits, None, 0) else { return false };
+        if bits.is_null() {
+            let _ = DeleteObject(bitmap);
+            return false;
+        }
         let old = SelectObject(font.dc, bitmap);
         let len = (w * h) as usize;
         std::ptr::write_bytes(bits.cast::<u32>(), 0, len);

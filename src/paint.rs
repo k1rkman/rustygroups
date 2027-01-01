@@ -398,7 +398,8 @@ pub fn show(hwnd: HWND, s: &Scene) {
         bi.bmiHeader = BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
         let mut bits = std::ptr::null_mut();
         // (GDI+ has an `Ok` of its own)
-        if let Result::Ok(bmp) = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+        let made = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, None, 0);
+        if let (Result::Ok(bmp), false) = (made, bits.is_null()) {
             let old = SelectObject(dc, bmp);
             let px = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
             shapes(&mut Canvas { w, h, px }, s);
